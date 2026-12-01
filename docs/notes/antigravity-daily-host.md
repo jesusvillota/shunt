@@ -49,6 +49,7 @@ effort-suffixed ids:
 - `gemini-3.7-flash-{high,medium,low}`
 - `gemini-3.6-flash-{high,medium,low}`
 - `gemini-3.1-pro-{high,low}` — Pro has **no** `-medium`
+- `gemini-4-hydrogen-sonar` — one id, no effort suffix and no `-tiered` twin (seen 2026-12-01 on one account)
 - `claude-sonnet-4-6`, `claude-opus-4-6-thinking`, `gpt-oss-120b-medium`
   (not Gemini, no suffix synthesis)
 

@@ -48,6 +48,8 @@ This writes `~/.shunt/antigravity-auth.json` (override the path with `SHUNT_ANTI
 
 shunt keeps no model allowlist for this provider: the resolved `upstream_model` reaches the backend as written. Antigravity serves Gemini-family slugs the Code Assist `gemini` provider does not accept, and publishes them with the effort tier in the id — `-low`, `-medium`, or `-high` (`gemini-3.1-pro` has only `-low` and `-high`). Run `agy models` for the current catalog. A bare slug is not served: the daily host answers it with a `404`. Against the production host, shunt's earlier request — a bare id and the plain Code Assist envelope together — returned a misleading `429 RESOURCE_EXHAUSTED`, and the probes do not establish which of the two inputs caused it. shunt fills the suffix in for a bare `gemini-*` id — from `effort` on the route or provider, else the request's `output_config.effort`, else an enabled `thinking` budget, else `medium` — so either spelling works. `xhigh` and `max` fold onto `high` from either source.
 
+`gemini-4-hydrogen-sonar` is published with no effort suffix at all, so it is sent as written: route it by that exact id and no tier is appended.
+
 Expose one through a Claude-named discovery alias:
 
 ```toml

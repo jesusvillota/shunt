@@ -955,6 +955,22 @@ mod tests {
     }
 
     #[test]
+    fn an_effortless_catalog_id_is_sent_as_written() {
+        // `gemini-4-hydrogen-sonar` is published with no effort suffix and no
+        // `-tiered` twin, so the catalog key itself is the wire id.
+        let published = catalog(&["gemini-4-hydrogen-sonar", "gemini-3.8-flash-tiered"]);
+        assert_eq!(
+            antigravity_upstream_model(
+                "gemini-4-hydrogen-sonar",
+                Some("high"),
+                &json!({}),
+                Some(&published)
+            ),
+            AntigravityModel::as_written("gemini-4-hydrogen-sonar")
+        );
+    }
+
+    #[test]
     fn a_pinned_tiered_id_keeps_its_id_and_still_carries_the_effort() {
         // `-tiered` names no effort of its own, so appending one would build
         // `…-tiered-medium`, an id no catalog contains — but dropping the tier

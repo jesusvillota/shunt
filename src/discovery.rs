@@ -58,6 +58,7 @@ const BUILTIN_MODELS: &[BuiltinModel] = builtin_models![
     "claude-opus-5-5" => "Claude Opus 5.5", "2026-09-21T16:24:00Z", 1_000_000, 128_000;
     "claude-fable-5-1" => "Claude Fable 5.1", "2026-08-28T00:00:00Z", 1_000_000, 128_000;
     "claude-opus-5" => "Claude Opus 5", "2026-07-24T00:00:00Z", 1_000_000, 128_000;
+    "claude-gemini-4-hydrogen-sonar-via-antigravity" => "Gemini 4 Hydrogen Sonar (Antigravity)", "2026-07-01T00:00:00Z", 1_048_576, 65_536;
     "claude-gemini-3.8-flash-low-via-antigravity" => "Gemini 3.8 Flash Low (Antigravity)", "2026-07-01T00:00:00Z", 1_000_000, 8_192;
     "claude-gemini-3.8-flash-via-antigravity" => "Gemini 3.8 Flash (Antigravity)", "2026-07-01T00:00:00Z", 1_000_000, 8_192;
     "claude-gemini-3.8-flash-medium-via-antigravity" => "Gemini 3.8 Flash Medium (Antigravity)", "2026-07-01T00:00:00Z", 1_000_000, 8_192;
@@ -438,6 +439,7 @@ mod tests {
                     {"type": "model", "id": "claude-opus-5-5", "display_name": "Claude Opus 5.5", "created_at": "2026-09-21T16:24:00Z", "max_input_tokens": 1000000, "max_tokens": 128000},
                     {"type": "model", "id": "claude-fable-5-1", "display_name": "Claude Fable 5.1", "created_at": "2026-08-28T00:00:00Z", "max_input_tokens": 1000000, "max_tokens": 128000},
                     {"type": "model", "id": "claude-opus-5", "display_name": "Claude Opus 5", "created_at": "2026-07-24T00:00:00Z", "max_input_tokens": 1000000, "max_tokens": 128000},
+                    {"type": "model", "id": "claude-gemini-4-hydrogen-sonar-via-antigravity", "display_name": "Gemini 4 Hydrogen Sonar (Antigravity)", "created_at": "2026-07-01T00:00:00Z", "max_input_tokens": 1048576, "max_tokens": 65536},
                     {"type": "model", "id": "claude-gemini-3.8-flash-low-via-antigravity", "display_name": "Gemini 3.8 Flash Low (Antigravity)", "created_at": "2026-07-01T00:00:00Z", "max_input_tokens": 1000000, "max_tokens": 8192},
                     {"type": "model", "id": "claude-gemini-3.8-flash-via-antigravity", "display_name": "Gemini 3.8 Flash (Antigravity)", "created_at": "2026-07-01T00:00:00Z", "max_input_tokens": 1000000, "max_tokens": 8192},
                     {"type": "model", "id": "claude-gemini-3.8-flash-medium-via-antigravity", "display_name": "Gemini 3.8 Flash Medium (Antigravity)", "created_at": "2026-07-01T00:00:00Z", "max_input_tokens": 1000000, "max_tokens": 8192},
@@ -502,6 +504,7 @@ mod tests {
                     {"type": "model", "id": "claude-opus-5-5", "display_name": "Claude Opus 5.5", "created_at": "2026-09-21T16:24:00Z", "max_input_tokens": 1000000, "max_tokens": 128000},
                     {"type": "model", "id": "claude-fable-5-1", "display_name": "Claude Fable 5.1", "created_at": "2026-08-28T00:00:00Z", "max_input_tokens": 1000000, "max_tokens": 128000},
                     {"type": "model", "id": "claude-opus-5", "display_name": "Claude Opus 5", "created_at": "2026-07-24T00:00:00Z", "max_input_tokens": 1000000, "max_tokens": 128000},
+                    {"type": "model", "id": "claude-gemini-4-hydrogen-sonar-via-antigravity", "display_name": "Gemini 4 Hydrogen Sonar (Antigravity)", "created_at": "2026-07-01T00:00:00Z", "max_input_tokens": 1048576, "max_tokens": 65536},
                     {"type": "model", "id": "claude-gemini-3.8-flash-low-via-antigravity", "display_name": "Gemini 3.8 Flash Low (Antigravity)", "created_at": "2026-07-01T00:00:00Z", "max_input_tokens": 1000000, "max_tokens": 8192},
                     {"type": "model", "id": "claude-gemini-3.8-flash-via-antigravity", "display_name": "Gemini 3.8 Flash (Antigravity)", "created_at": "2026-07-01T00:00:00Z", "max_input_tokens": 1000000, "max_tokens": 8192},
                     {"type": "model", "id": "claude-gemini-3.8-flash-medium-via-antigravity", "display_name": "Gemini 3.8 Flash Medium (Antigravity)", "created_at": "2026-07-01T00:00:00Z", "max_input_tokens": 1000000, "max_tokens": 8192},
