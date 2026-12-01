@@ -204,7 +204,7 @@ off, `Tab` changes platform, and `f` flips the **filter** switch. While the filt
 `shunt models --json`); while it is off they see everything.
 
 By default the newest version of each model family is on and every effort level of it stays on
-(`gpt-6.1-sol` on, `gpt-6-sol` off). A model with no version in its name stays on. Your changes are
+(`gpt-6.2-sol` on, `gpt-6.1-sol` off). A model with no version in its name stays on. Your changes are
 stored as overrides in `~/.shunt/models.json`, so a new model release can still move the default.
 The state decides what those two tools see. It does not route requests: `/v1/models` and Claude
 Code's `/model` picker are unchanged. The one routing effect is `shunt sync-routes`, which points

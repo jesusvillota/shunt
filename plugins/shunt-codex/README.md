@@ -14,9 +14,9 @@ Only the model that generates the tokens changes.
 
 | Agent (`@`-mention)   | Model id (`model:`) | Current model |
 | --------------------- | ------------------- | ------------- |
-| `shunt-codex:sol`     | `codex-sol`         | `gpt-6.1-sol` |
+| `shunt-codex:sol`     | `codex-sol`         | `gpt-6.2-sol` |
 | `shunt-codex:terra`   | `codex-terra`       | `gpt-6.1-terra` |
-| `shunt-codex:astra`   | `codex-astra`       | `gpt-6-astra` |
+| `shunt-codex:astra`   | `codex-astra`       | `gpt-6.2-astra` |
 | `shunt-codex:luna`    | `codex-luna`        | `gpt-6-luna` |
 
 Each agent's `model:` frontmatter names a model **family**, not a version. Your
@@ -54,7 +54,7 @@ and is configured to route the model ids above to the Codex provider:
    [[routes]]
    model = "codex-sol"
    provider = "codex"
-   upstream_model = "gpt-6.1-sol"
+   upstream_model = "gpt-6.2-sol"
 
    [[routes]]
    model = "codex-terra"
@@ -64,7 +64,7 @@ and is configured to route the model ids above to the Codex provider:
    [[routes]]
    model = "codex-astra"
    provider = "codex"
-   upstream_model = "gpt-6-astra"
+   upstream_model = "gpt-6.2-astra"
 
    [[routes]]
    model = "codex-luna"
