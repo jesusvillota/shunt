@@ -612,10 +612,30 @@ fn tool_use_item(
     }
     out.push(json!({
         "type": "function_call",
-        "call_id": block.get("id").and_then(Value::as_str).unwrap_or(""),
+        "call_id": call_id_of(block.get("id")),
         "name": name,
         "arguments": block.get("input").map(Value::to_string).unwrap_or_else(|| "{}".to_string())
     }));
+}
+
+/// Upstream rejects a `call_id` over 64 chars (`string_above_max_length`); a
+/// session resumed from another provider can carry far longer tool ids. Longer
+/// ids map to `call_` + 59 hex chars of their SHA-256, so a `tool_use` and its
+/// `tool_result` still pair. Only history is rewritten: ids the model emits are
+/// already short, so no reverse mapping is needed.
+fn shorten_call_id(id: &str) -> Cow<'_, str> {
+    if id.len() <= 64 {
+        return Cow::Borrowed(id);
+    }
+    let hex: String = Sha256::digest(id.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    Cow::Owned(format!("call_{}", &hex[..59]))
+}
+
+fn call_id_of(id: Option<&Value>) -> String {
+    shorten_call_id(id.and_then(Value::as_str).unwrap_or("")).into_owned()
 }
 
 fn tool_result_item(
@@ -626,11 +646,12 @@ fn tool_result_item(
     context: &ToolSearchContext,
 ) {
     flush_message(out, role, pending);
-    let call_id = block
+    let raw_id = block
         .get("tool_use_id")
         .and_then(Value::as_str)
         .unwrap_or("");
-    if context.native && context.search_call_ids.contains(call_id) {
+    let call_id = &*shorten_call_id(raw_id);
+    if context.native && context.search_call_ids.contains(raw_id) {
         // The result of a ToolSearch call -> native tool_search_output carrying
         // the loaded tools' full schemas (see tool_search_output_item).
         out.push(tool_search_output_item(call_id, block, context));
@@ -650,7 +671,7 @@ fn tool_result_item(
 fn tool_search_call_item(block: &Value) -> Value {
     json!({
         "type": "tool_search_call",
-        "call_id": block.get("id").and_then(Value::as_str).unwrap_or(""),
+        "call_id": call_id_of(block.get("id")),
         "execution": "client",
         "status": "completed",
         "arguments": block.get("input").cloned().unwrap_or_else(|| json!({})),
@@ -1407,5 +1428,35 @@ mod tests {
         assert_eq!(items[0]["content"][0]["type"], "input_text");
         assert_eq!(items[1]["role"], "assistant");
         assert_eq!(items[1]["content"][0]["type"], "output_text");
+    }
+}
+
+#[cfg(test)]
+mod call_id_tests {
+    use super::*;
+
+    #[test]
+    fn short_ids_pass_through() {
+        assert_eq!(shorten_call_id("toolu_abc"), "toolu_abc");
+        let id = "a".repeat(64);
+        assert_eq!(shorten_call_id(&id), id.as_str());
+    }
+
+    #[test]
+    fn long_ids_are_hashed_deterministically_within_64() {
+        let id = "x".repeat(2821);
+        let a = shorten_call_id(&id).into_owned();
+        assert_eq!(a.len(), 64);
+        assert!(a.starts_with("call_"));
+        assert_eq!(a, shorten_call_id(&id));
+        assert_ne!(a, shorten_call_id(&"y".repeat(2821)));
+    }
+
+    #[test]
+    fn tool_use_and_result_pair_after_shortening() {
+        let id = "z".repeat(300);
+        let call = call_id_of(Some(&json!(id)));
+        assert_eq!(call, shorten_call_id(&id));
+        assert_eq!(tool_search_call_item(&json!({"id": id}))["call_id"], call);
     }
 }
