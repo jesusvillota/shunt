@@ -1843,11 +1843,14 @@ async fn complete_account(
     // still resolves to the identity — this clears the mark unconditionally so
     // a re-login on a shared identity does not leave a stale "needs re-login"
     // on the dashboard.
-    state.accounts.set_needs_relogin_for_store_account(
+    // `cleanup_reprovisioned_pool_health` keeps an identity another alias still
+    // uses, so its stale refusals and cooldowns are reset explicitly. This
+    // also clears the needs-re-login mark: the fresh login provably produced a
+    // live credential.
+    state.accounts.reset_health_for_store_account(
         crate::accounts::StoreFamily::Claude,
         &name,
         account_uuid.as_deref(),
-        false,
     );
     tracing::info!(account = %name, "admin: account stored");
 
