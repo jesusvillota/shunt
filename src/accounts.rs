@@ -1628,6 +1628,14 @@ impl AccountPool {
         let mut entries = self.entries.lock().expect("account health lock poisoned");
         let health = self.health_entry(&mut entries, account_key(provider, account));
         health.observed = true;
+        // A family whose poll reports capacity again is no longer exhausted,
+        // whatever refusal cooldown an earlier 429 recorded: an early quota
+        // reset must not wait for that cooldown to run out.
+        for family in [ModelFamily::Gemini, ModelFamily::ClaudeGpt] {
+            if family_has_capacity(&buckets, family) {
+                health.antigravity_cooldowns[family as usize] = None;
+            }
+        }
         health.quota_buckets = buckets;
     }
 
@@ -1672,6 +1680,55 @@ impl AccountPool {
                 quota.utilization_7d_oi = Some(window.utilization);
                 quota.reset_7d_oi = preserve_future_reset(quota.reset_7d_oi, window.resets_at, now);
                 quota.observed_at_7d_oi = Some(now);
+            }
+            // The usage API is authoritative for utilization. A window it
+            // reports below the switch threshold is not exhausted, so a
+            // `rejected` status a header recorded earlier (before a reset or
+            // re-login) is stale. A window still at or past the threshold keeps
+            // its header-driven status.
+            let fresh = |window: &Option<UsageWindow>| {
+                window
+                    .as_ref()
+                    .is_some_and(|window| window.utilization < SWITCH_THRESHOLD)
+            };
+            let mut cleared = false;
+            if fresh(&usage.five_hour) {
+                cleared |= clear_rejected_status(
+                    &mut quota.status_5h,
+                    &mut quota.observed_at_status_5h,
+                    &mut quota.reset_at_status_5h,
+                );
+            }
+            if fresh(&usage.seven_day) {
+                cleared |= clear_rejected_status(
+                    &mut quota.status_7d,
+                    &mut quota.observed_at_status_7d,
+                    &mut quota.reset_at_status_7d,
+                );
+            }
+            if fresh(&usage.seven_day_oi) {
+                cleared |= clear_rejected_status(
+                    &mut quota.status_7d_oi,
+                    &mut quota.observed_at_status_7d_oi,
+                    &mut quota.reset_at_status_7d_oi,
+                );
+            }
+            // The aggregate status is the fallback for responses that carry no
+            // per-window status, so it is only stale once every window the poll
+            // reported is fresh and no per-window rejection remains.
+            let reported = [&usage.five_hour, &usage.seven_day, &usage.seven_day_oi];
+            let any_rejected = [&quota.status_5h, &quota.status_7d, &quota.status_7d_oi]
+                .into_iter()
+                .any(|status| status.as_deref() == Some("rejected"));
+            if cleared
+                && !any_rejected
+                && reported
+                    .iter()
+                    .all(|window| window.is_none() || fresh(window))
+                && quota.status.as_deref() == Some("rejected")
+            {
+                quota.status = None;
+                quota.observed_at_status = None;
             }
             // The post-lock dirty mark below covers both this observation and
             // any expiry found while recomputing the provider metric.
@@ -2065,6 +2122,45 @@ impl AccountPool {
             store_relogin.insert(marked);
         } else {
             purge_store_relogin_ref(&mut store_relogin, store_family, account_name, account_uuid);
+        }
+    }
+
+    /// Reset the refusal state of every pool entry backed by one store account
+    /// after an admin login stored a fresh credential: quota and its `rejected`
+    /// statuses, per-model and Antigravity-family cooldowns, an organization
+    /// block, and the needs-re-login mark. None of that describes the new
+    /// credential, and the memory-only parts would otherwise keep the account
+    /// refused until they expire or the gateway restarts. Matching is the same
+    /// as [`Self::set_needs_relogin_for_store_account`].
+    ///
+    /// The account-wide cooldowns (`cooldown_until`, `cooldown_until_fable`)
+    /// are left alone: an identity that no other alias uses is dropped whole by
+    /// `forget_identity` (cooldowns included) at the admin call sites, and an
+    /// identity another alias still uses keeps its transient cooldown, which
+    /// expires on its own. Operator pauses are kept too.
+    ///
+    pub fn reset_health_for_store_account(
+        &self,
+        store_family: StoreFamily,
+        account_name: &str,
+        account_uuid: Option<&str>,
+    ) {
+        let marked = StoreAccountRef::new(store_family, account_name, account_uuid);
+        let removed_quota = {
+            let mut entries = self.entries.lock().expect("account health lock poisoned");
+            let mut removed_quota = false;
+            for (_, health) in entries.iter_mut().filter(|(key, _)| marked.matches(key)) {
+                removed_quota |= health.quota.has_signal();
+                health.quota = QuotaState::default();
+                health.model_cooldowns.clear();
+                health.antigravity_cooldowns = [None; 2];
+                health.organization_blocked = false;
+            }
+            removed_quota
+        };
+        self.set_needs_relogin_for_store_account(store_family, account_name, account_uuid, false);
+        if removed_quota {
+            self.mark_dirty();
         }
     }
 
@@ -3270,6 +3366,38 @@ fn governing_cooldown(
     .into_iter()
     .flatten()
     .max()
+}
+
+/// Whether a quota poll shows this Antigravity family usable: at least one of
+/// its buckets reports remaining quota and none reports it exhausted. A family
+/// absent from the poll is unknown, not usable.
+fn family_has_capacity(buckets: &[QuotaBucketSnapshot], family: ModelFamily) -> bool {
+    let prefix = match family {
+        ModelFamily::Gemini => "Gemini Models",
+        ModelFamily::ClaudeGpt => "Claude + GPT Models",
+    };
+    let mut remaining = buckets
+        .iter()
+        .filter(|bucket| bucket.label.starts_with(prefix))
+        .filter_map(|bucket| bucket.remaining.filter(|value| value.is_finite()))
+        .peekable();
+    remaining.peek().is_some() && remaining.all(|value| value > 0.0)
+}
+
+/// Drop one window's `rejected` status and its freshness metadata. Returns
+/// whether a rejection was removed; other statuses are left alone.
+fn clear_rejected_status(
+    status: &mut Option<String>,
+    observed_at: &mut Option<u64>,
+    reset_at: &mut Option<u64>,
+) -> bool {
+    if status.as_deref() != Some("rejected") {
+        return false;
+    }
+    *status = None;
+    *observed_at = None;
+    *reset_at = None;
+    true
 }
 
 fn antigravity_cooldown(health: &AccountHealth, model: Option<&str>) -> Option<Instant> {
@@ -5712,6 +5840,156 @@ mod tests {
         assert_eq!(snaps[0].utilization_7d, None);
     }
 
+    fn window(utilization: f64) -> Option<UsageWindow> {
+        Some(UsageWindow {
+            utilization,
+            resets_at: None,
+        })
+    }
+
+    fn rejected_quota(pool: &AccountPool, account: &AccountConfig) {
+        let reset = unix_now() + 3_600;
+        pool.note_quota(
+            "anthropic",
+            account,
+            &quota_headers(&[
+                (QUOTA_STATUS_HEADERS[0], "rejected".to_string()),
+                (QUOTA_STATUS_HEADERS[1], "rejected".to_string()),
+                ("anthropic-ratelimit-unified-status", "rejected".to_string()),
+                ("anthropic-ratelimit-unified-5h-reset", reset.to_string()),
+            ]),
+        );
+    }
+
+    fn quota_of(pool: &AccountPool, account: &AccountConfig) -> QuotaState {
+        pool.entries
+            .lock()
+            .unwrap()
+            .get(&account_key("anthropic", account))
+            .unwrap()
+            .quota
+            .clone()
+    }
+
+    #[test]
+    fn usage_poll_with_fresh_capacity_clears_stale_rejected_status() {
+        let pool = AccountPool::new();
+        let account = account("stale");
+        rejected_quota(&pool, &account);
+        assert!(quota_of(&pool, &account).status_5h.is_some());
+
+        pool.note_usage(
+            "anthropic",
+            &account,
+            &UsageSnapshot {
+                five_hour: window(0.0),
+                seven_day: window(0.1),
+                seven_day_oi: None,
+            },
+        );
+
+        let quota = quota_of(&pool, &account);
+        assert_eq!(quota.status_5h, None);
+        assert_eq!(quota.status_7d, None);
+        assert_eq!(quota.status, None);
+        assert_eq!(quota.observed_at_status_5h, None);
+        let snap = pool.snapshot("anthropic", std::slice::from_ref(&account), None, None);
+        assert!(!snap[0].near_quota);
+    }
+
+    #[test]
+    fn usage_poll_keeps_rejected_status_for_a_window_still_exhausted() {
+        let pool = AccountPool::new();
+        let account = account("exhausted");
+        rejected_quota(&pool, &account);
+
+        // 5h is fresh again but the weekly window is still at its limit.
+        pool.note_usage(
+            "anthropic",
+            &account,
+            &UsageSnapshot {
+                five_hour: window(0.05),
+                seven_day: window(1.0),
+                seven_day_oi: None,
+            },
+        );
+
+        let quota = quota_of(&pool, &account);
+        assert_eq!(quota.status_5h, None);
+        assert_eq!(quota.status_7d.as_deref(), Some("rejected"));
+        assert_eq!(quota.status.as_deref(), Some("rejected"));
+        let snap = pool.snapshot("anthropic", std::slice::from_ref(&account), None, None);
+        assert!(snap[0].near_quota);
+    }
+
+    #[test]
+    fn usage_poll_leaves_status_of_unreported_window_alone() {
+        let pool = AccountPool::new();
+        let account = account("partial");
+        rejected_quota(&pool, &account);
+
+        pool.note_usage(
+            "anthropic",
+            &account,
+            &UsageSnapshot {
+                five_hour: window(0.0),
+                seven_day: None,
+                seven_day_oi: None,
+            },
+        );
+
+        let quota = quota_of(&pool, &account);
+        assert_eq!(quota.status_5h, None);
+        assert_eq!(quota.status_7d.as_deref(), Some("rejected"));
+    }
+
+    #[test]
+    fn reset_health_for_store_account_clears_refusals_and_relogin() {
+        let pool = AccountPool::new();
+        let account = account_with_uuid("relogged", "uuid-relogged");
+        let other = account_with_uuid("other", "uuid-other");
+        for target in [&account, &other] {
+            rejected_quota(&pool, target);
+            pool.cooldown("anthropic", target, Duration::from_secs(3600), "rate_limit");
+            pool.cooldown_scoped(
+                "anthropic",
+                target,
+                Duration::from_secs(3600),
+                "rate_limit",
+                CooldownScope::Fable,
+            );
+            pool.cooldown_model(
+                "anthropic",
+                target,
+                "some-model",
+                Duration::from_secs(3600),
+                "model",
+            );
+            pool.cooldown_antigravity_family(
+                "anthropic",
+                target,
+                ModelFamily::Gemini,
+                Duration::from_secs(3600),
+            );
+            pool.mark_needs_relogin("anthropic", target, ReloginCause::ServedRequest);
+        }
+
+        pool.reset_health_for_store_account(StoreFamily::Claude, "relogged", Some("uuid-relogged"));
+
+        let entries = pool.entries.lock().unwrap();
+        let reset = entries.get(&account_key("anthropic", &account)).unwrap();
+        assert_eq!(reset.quota, QuotaState::default());
+        assert!(reset.cooldown_until.is_some(), "transient cooldown is kept");
+        assert!(reset.model_cooldowns.is_empty());
+        assert!(reset.antigravity_cooldowns.iter().all(Option::is_none));
+        assert!(reset.needs_relogin.is_none());
+        // A different store account is untouched.
+        let kept = entries.get(&account_key("anthropic", &other)).unwrap();
+        assert!(kept.quota.has_signal());
+        assert!(kept.cooldown_until.is_some());
+        assert!(kept.needs_relogin.is_some());
+    }
+
     #[test]
     fn codex_unmatched_window_is_ignored() {
         let pool = AccountPool::new();
@@ -6781,6 +7059,65 @@ mod tests {
             pool.antigravity_retry_after("antigravity", &accounts, "gemini-3.1-pro"),
             None
         );
+    }
+
+    fn bucket(label: &str, remaining: f64) -> QuotaBucketSnapshot {
+        QuotaBucketSnapshot {
+            label: label.to_string(),
+            remaining: Some(remaining),
+            reset_time: None,
+        }
+    }
+
+    #[test]
+    fn antigravity_poll_with_remaining_quota_clears_only_that_family_cooldown() {
+        let pool = AccountPool::default();
+        let account = account("a");
+        for family in [ModelFamily::Gemini, ModelFamily::ClaudeGpt] {
+            pool.cooldown_antigravity_family(
+                "antigravity",
+                &account,
+                family,
+                Duration::from_secs(3600),
+            );
+        }
+        let accounts = [account.clone()];
+        let retry = |model| pool.antigravity_retry_after("antigravity", &accounts, model);
+
+        // An exhausted Gemini bucket keeps its cooldown; Claude+GPT is back.
+        pool.note_antigravity_usage(
+            "antigravity",
+            &account,
+            vec![
+                bucket("Gemini Models · 5h", 0.0),
+                bucket("Claude + GPT Models · 5h", 0.4),
+            ],
+        );
+        assert!(retry("gemini-3.1-pro").is_some());
+        assert_eq!(retry("claude-sonnet-4-6"), None);
+
+        // A family the poll does not mention is unknown, so it is kept.
+        pool.note_antigravity_usage("antigravity", &account, vec![]);
+        assert!(retry("gemini-3.1-pro").is_some());
+
+        // One exhausted bucket (5h) keeps the family blocked even when the
+        // other (weekly) reports capacity.
+        pool.note_antigravity_usage(
+            "antigravity",
+            &account,
+            vec![
+                bucket("Gemini Models · 5h", 0.0),
+                bucket("Gemini Models · weekly", 0.9),
+            ],
+        );
+        assert!(retry("gemini-3.1-pro").is_some());
+
+        pool.note_antigravity_usage(
+            "antigravity",
+            &account,
+            vec![bucket("Gemini Models · 5h", 0.2)],
+        );
+        assert_eq!(retry("gemini-3.1-pro"), None);
     }
 
     #[test]
@@ -8331,9 +8668,9 @@ mod tests {
             "anthropic",
             &account,
             &quota_headers(&[
-                (QUOTA_STATUS_HEADERS[0], "rejected".to_string()),
+                (QUOTA_STATUS_HEADERS[0], "allowed_warning".to_string()),
                 (QUOTA_STATUS_HEADERS[1], "allowed".to_string()),
-                (QUOTA_STATUS_HEADERS[2], "rejected".to_string()),
+                (QUOTA_STATUS_HEADERS[2], "allowed_warning".to_string()),
                 ("anthropic-ratelimit-unified-5h-reset", reset_5h.to_string()),
                 ("anthropic-ratelimit-unified-7d-reset", reset_7d.to_string()),
                 (
@@ -8800,7 +9137,7 @@ mod tests {
         pool.note_quota(
             "anthropic",
             &account,
-            &quota_headers(&[(QUOTA_STATUS_HEADERS[0], "rejected".to_string())]),
+            &quota_headers(&[(QUOTA_STATUS_HEADERS[0], "allowed_warning".to_string())]),
         );
         let key = account_key("anthropic", &account);
         let status_observed_at = unix_now().saturating_sub(60);

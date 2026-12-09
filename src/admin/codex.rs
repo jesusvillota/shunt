@@ -264,6 +264,11 @@ pub(super) async fn complete_codex_account(
         Some(name.as_str()),
         other_identities.as_ref(),
     );
+    state.accounts.reset_health_for_store_account(
+        crate::accounts::StoreFamily::Chatgpt,
+        &name,
+        Some(new_identity.as_str()),
+    );
     tracing::info!(account = %name, account_id_present = true, "admin: Codex account stored");
 
     let live =

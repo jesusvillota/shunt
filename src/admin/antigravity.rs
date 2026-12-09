@@ -289,11 +289,10 @@ pub(super) async fn complete_antigravity_account(
         Some(name.as_str()),
         other_identities.as_ref(),
     );
-    state.accounts.set_needs_relogin_for_store_account(
+    state.accounts.reset_health_for_store_account(
         crate::accounts::StoreFamily::Antigravity,
         &name,
         None,
-        false,
     );
     tracing::info!(account = %name, "admin: Antigravity account stored");
 
