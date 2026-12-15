@@ -5,8 +5,8 @@
 //! as `gpt-6.1-sol` is an alias: clients ask for a stable name (`codex-sol`) and
 //! shunt rewrites it to the current slug. [`sync`] moves each alias to the
 //! newest model that is on in `shunt models codex`, so a new Codex release needs
-//! no config edit. It changes only the `upstream_model` value, never adds or
-//! removes a route, and writes nothing when the live model list is empty.
+//! no config edit. It updates the route and matching GPT picker label together,
+//! and writes nothing when the live model list is empty.
 //!
 //! The model list is `codex debug models`, which is the catalog built into the
 //! installed `codex` when its live refresh returns nothing (as it does behind
@@ -143,8 +143,8 @@ pub fn retarget(text: &str, all: &[String], active: &[String]) -> anyhow::Result
 
 /// `text` with each change applied to its alias. A change whose alias no longer
 /// has `from` as its `upstream_model` (the file was edited meanwhile) is
-/// skipped; the second value lists the changes that were applied. Only the
-/// `upstream_model` value changes, so comments and layout stay.
+/// skipped; the second value lists the changes that were applied. Matching
+/// picker labels are updated in the same edit, preserving comments and layout.
 pub fn apply_changes(text: &str, changes: &[Change]) -> anyhow::Result<(String, Vec<Change>)> {
     let mut doc = text
         .parse::<DocumentMut>()
@@ -165,14 +165,78 @@ pub fn apply_changes(text: &str, changes: &[Change]) -> anyhow::Result<(String, 
             if upstream.as_str() != Some(change.from.as_str()) {
                 continue;
             }
-            let decor = upstream.decor().clone();
-            let mut replacement = Value::from(change.to.as_str());
-            *replacement.decor_mut() = decor;
-            *upstream = replacement;
+            replace_string(upstream, &change.to);
             applied.push(change.clone());
         }
     }
+    if let Some(Item::ArrayOfTables(models)) = doc.get_mut("models") {
+        for model in models.iter_mut() {
+            let id = model.get("id").and_then(Item::as_str);
+            let Some(change) = applied.iter().find(|c| Some(c.alias.as_str()) == id) else {
+                continue;
+            };
+            let Some(Item::Value(display_name)) = model.get_mut("display_name") else {
+                continue;
+            };
+            if let Some(label) = display_name
+                .as_str()
+                .and_then(|label| picker_label(label, change))
+            {
+                replace_string(display_name, &label);
+            }
+        }
+    }
     Ok((doc.to_string(), applied))
+}
+
+fn replace_string(value: &mut Value, text: &str) {
+    let mut replacement = Value::from(text);
+    *replacement.decor_mut() = value.decor().clone();
+    *value = replacement;
+}
+
+fn picker_label(label: &str, change: &Change) -> Option<String> {
+    let (family, from) = family_and_version(&change.from)?;
+    let (target_family, to) = family_and_version(&change.to)?;
+    if family != target_family || from == to {
+        return None;
+    }
+    let prefix = label.get(..4)?;
+    if !prefix.eq_ignore_ascii_case("gpt-") {
+        return None;
+    }
+    let rest = &label[4..];
+    let version_end = rest
+        .find(|c: char| !c.is_ascii_digit() && c != '.')
+        .unwrap_or(rest.len());
+    let (version, suffix) = rest.split_at(version_end);
+    let (_, label_version) = family_and_version(version)?;
+    if label_version != from {
+        return None;
+    }
+    // A label starts with GPT-<version> and the family words, separated by
+    // whitespace or hyphens. Anything after those words is custom text.
+    if family == "gpt" {
+        if !suffix.trim().is_empty() && !suffix.trim_start().starts_with('(') {
+            return None;
+        }
+    } else {
+        let family = family.strip_prefix("gpt-")?;
+        if !suffix.starts_with(|c: char| c.is_whitespace() || c == '-') {
+            return None;
+        }
+        let mut words = suffix
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|word| !word.is_empty());
+        if !family
+            .split('-')
+            .all(|word| words.next().is_some_and(|s| s.eq_ignore_ascii_case(word)))
+        {
+            return None;
+        }
+    }
+    let version = to.iter().map(u32::to_string).collect::<Vec<_>>().join(".");
+    Some(format!("{prefix}{version}{suffix}"))
 }
 
 /// What the gateway said when asked to run one model once.
@@ -441,6 +505,18 @@ upstream_model = "gpt-6-astra"
 model = "gemini-alias"
 provider = "antigravity"
 upstream_model = "gpt-6.1-sol"
+
+[[models]]
+id = "codex-sol"
+display_name  =  "gPt-6.1 sOl (Codex)" # picker
+
+[[models]]
+id = "codex-astra"
+display_name = "GPT-6 Astra"
+
+[[models]]
+id = "gemini-alias"
+display_name = "GPT-6.1 Sol"
 "#;
 
     fn ids(list: &[&str]) -> Vec<String> {
@@ -601,7 +677,7 @@ upstream_model = "gpt-6.1-sol"
     fn dry_run_writes_nothing_and_a_real_run_writes_once() {
         let config = TempConfig::new("write", CONFIG);
         let path = &config.0;
-        let models = ids(&["gpt-6.2-sol", "gpt-6-astra"]);
+        let models = ids(&["gpt-6.2-sol", "gpt-6.3-astra"]);
 
         let report = sync_file(path, &models, &models, true, &mut works).unwrap();
         assert!(report.contains("codex-sol: gpt-6.1-sol -> gpt-6.2-sol"));
@@ -610,9 +686,12 @@ upstream_model = "gpt-6.1-sol"
 
         let report = sync_file(path, &models, &models, false, &mut works).unwrap();
         assert!(report.contains("codex-sol: gpt-6.1-sol -> gpt-6.2-sol"));
-        assert!(std::fs::read_to_string(path)
-            .unwrap()
-            .contains("upstream_model = \"gpt-6.2-sol\" # newest sol"));
+        let expected = CONFIG
+            .replace("gpt-6.1-sol\" # newest sol", "gpt-6.2-sol\" # newest sol")
+            .replace("gPt-6.1 sOl", "gPt-6.2 sOl")
+            .replace("gpt-6-astra", "gpt-6.3-astra")
+            .replace("GPT-6 Astra", "GPT-6.3 Astra");
+        assert_eq!(std::fs::read_to_string(path).unwrap(), expected);
 
         let report = sync_file(path, &models, &models, false, &mut works).unwrap();
         assert!(report.contains("Codex aliases are up to date."));
@@ -649,7 +728,20 @@ upstream_model = "gpt-6.1-sol"
         let text = "[[routes]]\nmodel = \"a\"\nprovider = \"codex\"\nupstream_model = \"gpt-6-sol\"\n\n\
                     [[routes]]\nmodel = \"b\"\nprovider = \"codex\"\nupstream_model = \"gpt-6-sol\"\n\n\
                     [[routes]]\nmodel = \"c\"\nprovider = \"codex\"\nupstream_model = \"gpt-6-luna\"\n";
-        let config = TempConfig::new("once", text);
+        let labels = r#"
+[[models]]
+id = "a"
+display_name = "GPT-6 Astra (Custom)"
+
+[[models]]
+id = "b"
+display_name = "GPT-6 Sol"
+
+[[models]]
+id = "c"
+display_name = "GPT-6 Luna"
+"#;
+        let config = TempConfig::new("once", &format!("{text}{labels}"));
         let models = ids(&["gpt-6.1-sol", "gpt-6.1-luna"]);
         let mut asked = Vec::new();
         let mut probe = |model: &str| {
@@ -666,8 +758,10 @@ upstream_model = "gpt-6.1-sol"
         assert!(report.contains("b: gpt-6-sol -> gpt-6.1-sol"));
         assert!(report.contains("Codex refused gpt-6.1-luna"));
         let written = std::fs::read_to_string(&config.0).unwrap();
-        assert_eq!(written.matches("gpt-6.1-sol").count(), 2);
-        assert!(written.contains("upstream_model = \"gpt-6-luna\""));
+        let expected = format!("{text}{labels}")
+            .replace("gpt-6-sol", "gpt-6.1-sol")
+            .replace("GPT-6 Sol", "GPT-6.1 Sol");
+        assert_eq!(written, expected);
     }
 
     #[test]

@@ -52,7 +52,7 @@ shunt models codex --json
 
 ## `shunt sync-routes`
 
-各 Codex エイリアスを、`shunt models codex` で ON になっている最新モデルに向けます。エイリアスとは、`provider = "codex"` と `upstream_model` を持つ `[[routes]]` エントリです（例: `codex-sol` → `gpt-6.1-sol`）。変更するのは `upstream_model` の値だけで、コメントは保持され、ルートの追加や削除は行いません。ファミリーに ON のモデルがない場合、カタログがエイリアスのモデルを削除して古いモデルしか残っていない場合、新しいモデルがネイティブ `tool_search` の一覧にない場合は、警告を出してそのエイリアスを変更しません。モデル一覧が空のときは何も書き込みません。
+各 Codex エイリアスを、`shunt models codex` で ON になっている最新モデルに向けます。エイリアスとは、`provider = "codex"` と `upstream_model` を持つ `[[routes]]` エントリです（例: `codex-sol` → `gpt-6.1-sol`）。`upstream_model` を更新するとき、対応する `[[models]]` の選択ラベルに旧 GPT バージョンとファミリーが含まれていれば、そのバージョンも更新します。コメントは保持され、ルートの追加や削除は行いません。ファミリーに ON のモデルがない場合、カタログがエイリアスのモデルを削除して古いモデルしか残っていない場合、新しいモデルがネイティブ `tool_search` の一覧にない場合は、警告を出してそのエイリアスを変更しません。モデル一覧が空のときは何も書き込みません。
 
 ```bash
 shunt sync-routes --dry-run

@@ -427,8 +427,10 @@ upstream_model = "gpt-6.2-sol"
 
 `shunt sync-routes` (add `--dry-run` to preview) moves every codex route that has an
 `upstream_model` to the newest model of that family which `shunt models codex` has on, and
-`shunt tui` runs it when you switch a model on or off. It edits only the `upstream_model` value;
-it adds and removes no route, and leaves the file alone when the model list is empty or a family
+`shunt tui` runs it when you switch a model on or off. When a route moves, the same write updates
+the version in its `[[models]]` picker label if the `id` matches the alias and the `display_name`
+names the previous GPT version and family. The rest of the label stays as written. The command
+adds and removes no route, and leaves the file alone when the model list is empty or a family
 has no model that is on. It runs `codex debug models`, so call it from a login shell, never from
 the gateway daemon. A schedule such as a launchd job picks up new releases. The model list is the
 catalog built into the installed `codex` (its live refresh returns nothing behind shunt), so a new
