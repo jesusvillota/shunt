@@ -52,7 +52,7 @@ shunt models codex --json
 
 ## `shunt sync-routes`
 
-把每个 Codex 别名指向 `shunt models codex` 中已开启的最新模型。别名是带有 `provider = "codex"` 和 `upstream_model` 的 `[[routes]]` 条目，例如 `codex-sol` → `gpt-6.1-sol`。该命令只修改 `upstream_model` 的值，保留注释，不增删路由。当某个系列没有开启的模型、目录已删除别名对应的模型且只剩更旧的模型，或新模型不在原生 `tool_search` 列表中时，它会输出警告并保持该别名不变。模型列表为空时不写入任何内容。
+把每个 Codex 别名指向 `shunt models codex` 中已开启的最新模型。别名是带有 `provider = "codex"` 和 `upstream_model` 的 `[[routes]]` 条目，例如 `codex-sol` → `gpt-6.1-sol`。更新 `upstream_model` 时，如果对应的 `[[models]]` 选择器标签标有旧的 GPT 版本和系列，该命令也会更新标签中的版本。它保留注释，不增删路由。当某个系列没有开启的模型、目录已删除别名对应的模型且只剩更旧的模型，或新模型不在原生 `tool_search` 列表中时，它会输出警告并保持该别名不变。模型列表为空时不写入任何内容。
 
 ```bash
 shunt sync-routes --dry-run

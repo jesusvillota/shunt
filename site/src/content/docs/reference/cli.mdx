@@ -52,7 +52,7 @@ shunt models codex --json
 
 ## `shunt sync-routes`
 
-Point each Codex alias at the newest model that `shunt models codex` has on. An alias is a `[[routes]]` entry with `provider = "codex"` and an `upstream_model`, for example `codex-sol` → `gpt-6.1-sol`. The command changes only the `upstream_model` value, keeps comments, and adds or removes no route. It prints a warning, and leaves an alias alone, when no model of its family is on, when the catalog dropped the alias's model and only an older one is left, or when the new model is missing from the native `tool_search` list. It writes nothing when the model list is empty.
+Point each Codex alias at the newest model that `shunt models codex` has on. An alias is a `[[routes]]` entry with `provider = "codex"` and an `upstream_model`, for example `codex-sol` → `gpt-6.1-sol`. When the command updates `upstream_model`, it also updates the version in the matching `[[models]]` picker label if the label names the old GPT version and family. It keeps comments and adds or removes no route. It prints a warning, and leaves an alias alone, when no model of its family is on, when the catalog dropped the alias's model and only an older one is left, or when the new model is missing from the native `tool_search` list. It writes nothing when the model list is empty.
 
 ```bash
 shunt sync-routes --dry-run

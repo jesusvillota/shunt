@@ -52,7 +52,7 @@ shunt models codex --json
 
 ## `shunt sync-routes`
 
-각 Codex 별칭을 `shunt models codex`에서 켜진 가장 최신 모델로 연결합니다. 별칭은 `provider = "codex"`와 `upstream_model`이 있는 `[[routes]]` 항목입니다(예: `codex-sol` → `gpt-6.1-sol`). 바꾸는 것은 `upstream_model` 값뿐이며 주석은 유지되고 경로를 추가하거나 삭제하지 않습니다. 계열에 켜진 모델이 없을 때, 카탈로그가 별칭의 모델을 없애 더 오래된 모델만 남았을 때, 새 모델이 네이티브 `tool_search` 목록에 없을 때는 경고를 출력하고 해당 별칭을 그대로 둡니다. 모델 목록이 비어 있으면 아무것도 쓰지 않습니다.
+각 Codex 별칭을 `shunt models codex`에서 켜진 가장 최신 모델로 연결합니다. 별칭은 `provider = "codex"`와 `upstream_model`이 있는 `[[routes]]` 항목입니다(예: `codex-sol` → `gpt-6.1-sol`). `upstream_model`을 바꿀 때, 기존 GPT 버전과 계열이 표시된 해당 `[[models]]` 선택기 레이블의 버전도 갱신합니다. 주석은 유지되며 경로를 추가하거나 삭제하지 않습니다. 계열에 켜진 모델이 없을 때, 카탈로그가 별칭의 모델을 없애 더 오래된 모델만 남았을 때, 새 모델이 네이티브 `tool_search` 목록에 없을 때는 경고를 출력하고 해당 별칭을 그대로 둡니다. 모델 목록이 비어 있으면 아무것도 쓰지 않습니다.
 
 ```bash
 shunt sync-routes --dry-run
