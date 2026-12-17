@@ -17,7 +17,7 @@ mod prefs;
 mod view;
 
 use std::{
-    io::{stdout, Write},
+    io::{stdin, stdout, IsTerminal, Write},
     path::PathBuf,
     sync::Arc,
     time::{Duration, Instant, SystemTime},
@@ -59,6 +59,7 @@ pub struct Options {
 
 enum Msg {
     Input(Event),
+    InputClosed,
     Pool(Result<Snapshot, String>),
     Notice(Notice),
     WeeklyResetSet(String, bool),
@@ -94,6 +95,18 @@ pub fn run(options: Options) -> anyhow::Result<()> {
     let client = connect(&options)?;
     let interval = Duration::from_millis(options.interval_ms.max(MIN_INTERVAL_MS));
 
+    run_terminal(Some((client, interval)), options.config)
+}
+
+pub fn run_models(config: Option<PathBuf>) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        stdin().is_terminal() && stdout().is_terminal(),
+        "the Models dialog needs terminal stdin and stdout"
+    );
+    run_terminal(None, config)
+}
+
+fn run_terminal(pool: Option<(Client, Duration)>, config: Option<PathBuf>) -> anyhow::Result<()> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -108,7 +121,7 @@ pub fn run(options: Options) -> anyhow::Result<()> {
         let _ = execute!(stdout(), DisableMouseCapture, DisableBracketedPaste);
         previous(info);
     }));
-    let result = runtime.block_on(event_loop(&mut terminal, client, interval, options.config));
+    let result = runtime.block_on(event_loop(&mut terminal, pool, config));
     let _ = execute!(stdout(), DisableMouseCapture, DisableBracketedPaste);
     ratatui::restore();
     result
@@ -419,88 +432,7 @@ fn perform(ctx: &Ctx, effect: Effect) {
                 ctx.refresh_soon(true);
             });
         }
-        Effect::OpenModels => {
-            let config = ctx.config.clone();
-            tokio::spawn(async move {
-                let prefs = crate::models_prefs::load();
-                let _ = ctx.tx.send(Msg::ModelsOpened(prefs));
-                // One blocking fetch per platform, so a slow CLI never holds up the others.
-                for platform in crate::models_catalog::RANKER_PLATFORMS {
-                    let (tx, config) = (ctx.tx.clone(), config.clone());
-                    tokio::task::spawn_blocking(move || {
-                        let result =
-                            crate::models_catalog::fetch_ranker(platform, config.as_deref());
-                        let _ = tx.send(Msg::ModelsLoaded(platform.into(), result));
-                    });
-                }
-            });
-        }
-        Effect::SaveModels(prefs) => {
-            // Queue here, in key order; the blocking task writes the newest snapshot.
-            let codex = prefs.overrides.get("codex").cloned();
-            crate::models_prefs::queue(prefs);
-            let config = ctx.config.clone();
-            tokio::spawn(async move {
-                match tokio::task::spawn_blocking(crate::models_prefs::flush).await {
-                    Ok(Ok(())) => {}
-                    Ok(Err(e)) => {
-                        return ctx.say(Notice::Error(format!("model list not saved: {e:#}")))
-                    }
-                    Err(e) => return ctx.say(Notice::Error(format!("model list not saved: {e}"))),
-                }
-                // The Codex on/off list decides which model each Codex alias points at.
-                // The lock makes runs one at a time; each reads the newest saved list.
-                let synced = tokio::task::spawn_blocking(move || {
-                    let mut last = CODEX_SYNCED.lock().unwrap_or_else(|e| e.into_inner());
-                    if last.as_ref() == Some(&codex) {
-                        return Ok(String::new());
-                    }
-                    let report = crate::codex_aliases::sync(config.as_deref(), false)?;
-                    *last = Some(codex);
-                    Ok::<_, anyhow::Error>(report)
-                })
-                .await;
-                match synced {
-                    Ok(Ok(report))
-                        if report.contains(" -> ")
-                            || report.contains("Codex refused")
-                            || report.contains("could not test") =>
-                    {
-                        ctx.say(Notice::Info(report.trim().replace('\n', "; ")))
-                    }
-                    Ok(Ok(_)) => {}
-                    Ok(Err(e)) => {
-                        ctx.say(Notice::Error(format!("Codex aliases not updated: {e:#}")))
-                    }
-                    Err(e) => ctx.say(Notice::Error(format!("Codex aliases not updated: {e}"))),
-                }
-            });
-        }
-        Effect::RerankOpencode { ids, ranker } => {
-            tokio::spawn(async move {
-                let result = tokio::task::spawn_blocking(move || {
-                    let path = crate::rerank::default_criteria_path()
-                        .ok_or_else(|| "no home directory for the criteria file".to_string())?;
-                    let rank = crate::rerank::run(
-                        &path,
-                        &ranker,
-                        &ids,
-                        &crate::rerank::ShellRunner,
-                        SystemTime::now(),
-                    )?;
-                    let mut prefs = crate::models_prefs::load();
-                    prefs.opencode_rank = Some(rank.clone());
-                    crate::models_prefs::save(&prefs).map_err(|e| format!("{e:#}"))?;
-                    Ok::<_, String>(rank)
-                })
-                .await;
-                let result = match result {
-                    Ok(result) => result,
-                    Err(error) => Err(format!("ranking task failed: {error}")),
-                };
-                let _ = ctx.tx.send(Msg::Ranked(result));
-            });
-        }
+        Effect::OpenModels | Effect::SaveModels(_) | Effect::RerankOpencode { .. } => {}
         Effect::SaveDisplayPrefs { hidden, order } => {
             // Best effort: losing display prefs must never interrupt monitoring.
             tokio::spawn(async move {
@@ -564,32 +496,128 @@ fn perform(ctx: &Ctx, effect: Effect) {
     }
 }
 
+fn load_model_catalogs(tx: mpsc::UnboundedSender<Msg>, config: Option<PathBuf>) {
+    // One blocking fetch per platform, so a slow CLI never holds up the others.
+    for platform in crate::models_catalog::RANKER_PLATFORMS {
+        let (tx, config) = (tx.clone(), config.clone());
+        tokio::task::spawn_blocking(move || {
+            let result = crate::models_catalog::fetch_ranker(platform, config.as_deref());
+            let _ = tx.send(Msg::ModelsLoaded(platform.into(), result));
+        });
+    }
+}
+
+fn perform_models(
+    tx: mpsc::UnboundedSender<Msg>,
+    config: Option<PathBuf>,
+    effect: Effect,
+) -> Option<tokio::task::JoinHandle<()>> {
+    match effect {
+        Effect::OpenModels => {
+            tokio::task::spawn_blocking(move || {
+                let prefs = crate::models_prefs::load();
+                let _ = tx.send(Msg::ModelsOpened(prefs));
+                load_model_catalogs(tx, config);
+            });
+            None
+        }
+        Effect::SaveModels(prefs) => {
+            let say = move |notice| {
+                let _ = tx.send(Msg::Notice(notice));
+            };
+            // Queue here, in key order; the blocking task writes the newest snapshot.
+            let codex = prefs.overrides.get("codex").cloned();
+            crate::models_prefs::queue(prefs);
+            Some(tokio::spawn(async move {
+                match tokio::task::spawn_blocking(crate::models_prefs::flush).await {
+                    Ok(Ok(())) => {}
+                    Ok(Err(e)) => {
+                        return say(Notice::Error(format!("model list not saved: {e:#}")))
+                    }
+                    Err(e) => return say(Notice::Error(format!("model list not saved: {e}"))),
+                }
+                // The Codex on/off list decides which model each Codex alias points at.
+                // The lock makes runs one at a time; each reads the newest saved list.
+                let synced = tokio::task::spawn_blocking(move || {
+                    let mut last = CODEX_SYNCED.lock().unwrap_or_else(|e| e.into_inner());
+                    if last.as_ref() == Some(&codex) {
+                        return Ok(String::new());
+                    }
+                    let report = crate::codex_aliases::sync(config.as_deref(), false)?;
+                    *last = Some(codex);
+                    Ok::<_, anyhow::Error>(report)
+                })
+                .await;
+                match synced {
+                    Ok(Ok(report))
+                        if report.contains(" -> ")
+                            || report.contains("Codex refused")
+                            || report.contains("could not test") =>
+                    {
+                        say(Notice::Info(report.trim().replace('\n', "; ")))
+                    }
+                    Ok(Ok(_)) => {}
+                    Ok(Err(e)) => say(Notice::Error(format!("Codex aliases not updated: {e:#}"))),
+                    Err(e) => say(Notice::Error(format!("Codex aliases not updated: {e}"))),
+                }
+            }))
+        }
+        Effect::RerankOpencode { ids, ranker } => Some(tokio::spawn(async move {
+            let result = tokio::task::spawn_blocking(move || {
+                let path = crate::rerank::default_criteria_path()
+                    .ok_or_else(|| "no home directory for the criteria file".to_string())?;
+                let rank = crate::rerank::run(
+                    &path,
+                    &ranker,
+                    &ids,
+                    &crate::rerank::ShellRunner,
+                    SystemTime::now(),
+                )?;
+                let mut prefs = crate::models_prefs::load();
+                prefs.opencode_rank = Some(rank.clone());
+                crate::models_prefs::save(&prefs).map_err(|e| format!("{e:#}"))?;
+                Ok::<_, String>(rank)
+            })
+            .await;
+            let result = match result {
+                Ok(result) => result,
+                Err(error) => Err(format!("ranking task failed: {error}")),
+            };
+            let _ = tx.send(Msg::Ranked(result));
+        })),
+        _ => unreachable!("expected a Models effect"),
+    }
+}
+
 async fn event_loop(
     terminal: &mut ratatui::DefaultTerminal,
-    client: Client,
-    interval: Duration,
+    pool: Option<(Client, Duration)>,
     config: Option<PathBuf>,
 ) -> anyhow::Result<()> {
     let (tx, mut rx) = mpsc::unbounded_channel::<Msg>();
     let refresh = Arc::new(Notify::new());
-    let ctx = Ctx {
+    let ctx = pool.as_ref().map(|(client, _)| Ctx {
         client: client.clone(),
         tx: tx.clone(),
         refresh: refresh.clone(),
-        config,
+        config: config.clone(),
         commands: false,
         edit_lock: Arc::new(Mutex::new(())),
-    };
+    });
+    let models_only = ctx.is_none();
 
     // Input lives on its own OS thread: crossterm's reader blocks, and polling
     // it from the async loop would stall the poller and redraws behind it.
     let input_tx = tx.clone();
-    std::thread::spawn(move || {
+    let input = std::thread::spawn(move || {
         while let Ok(ready) = event::poll(Duration::from_millis(250)) {
+            if input_tx.is_closed() {
+                return;
+            }
             let sent = if ready {
                 match event::read() {
                     Ok(ev) => input_tx.send(Msg::Input(ev)),
-                    Err(_) => return,
+                    Err(_) => break,
                 }
             } else {
                 input_tx.send(Msg::Tick)
@@ -598,10 +626,11 @@ async fn event_loop(
                 return;
             }
         }
+        let _ = input_tx.send(Msg::InputClosed);
     });
 
-    let poller = {
-        let (client, tx, refresh) = (client.clone(), tx.clone(), refresh.clone());
+    let poller = pool.map(|(client, interval)| {
+        let tx = tx.clone();
         tokio::spawn(async move {
             loop {
                 let result = client.fetch_pool().await.map_err(|e| format!("{e:#}"));
@@ -613,16 +642,33 @@ async fn event_loop(
                 let _ = tokio::time::timeout(interval, refresh.notified()).await;
             }
         })
-    };
+    });
 
-    let mut app = App::new(client.base().to_string());
-    app.apply_prefs(prefs::load());
+    let mut app = App::new(
+        ctx.as_ref()
+            .map_or_else(String::new, |ctx| ctx.client.base().to_string()),
+    );
+    if models_only {
+        app.on_models_opened(crate::models_prefs::load());
+        load_model_catalogs(tx.clone(), config.clone());
+    } else {
+        app.apply_prefs(prefs::load());
+    }
+    let mut model_tasks = Vec::new();
     let mut mouse_on = true;
     // The OpenCode log is read only while the Models dialog is open, at most
     // once per `OPENCODE_REFRESH`.
     let mut opencode_at: Option<Instant> = None;
     let outcome = loop {
-        terminal.draw(|frame| view::render(frame, &mut app, view::now_secs()))?;
+        if let Err(error) = terminal.draw(|frame| {
+            if models_only {
+                view::render_models_only(frame, &app);
+            } else {
+                view::render(frame, &mut app, view::now_secs());
+            }
+        }) {
+            break Err(error.into());
+        }
         let Some(msg) = rx.recv().await else {
             break Ok(());
         };
@@ -693,8 +739,16 @@ async fn event_loop(
                 }
                 app.sync_mouse()
             }
-            Msg::Input(Event::Key(key)) => app.on_key(key),
-            Msg::Input(Event::Mouse(mouse)) => app.on_mouse(mouse),
+            Msg::InputClosed => break Ok(()),
+            Msg::Input(Event::Key(key)) => {
+                let effect = app.on_key(key);
+                if models_only && app.models.is_none() {
+                    Effect::Quit
+                } else {
+                    effect
+                }
+            }
+            Msg::Input(Event::Mouse(mouse)) if !models_only => app.on_mouse(mouse),
             Msg::Input(Event::Paste(text)) => {
                 app.on_paste(&text);
                 Effect::None
@@ -716,10 +770,32 @@ async fn event_loop(
                     let _ = stdout().flush();
                 }
             }
-            other => perform(&ctx, other),
+            Effect::OpenModels | Effect::SaveModels(_) | Effect::RerankOpencode { .. } => {
+                if let Some(task) = perform_models(tx.clone(), config.clone(), effect) {
+                    if models_only {
+                        model_tasks
+                            .retain(|task: &tokio::task::JoinHandle<()>| !task.is_finished());
+                        model_tasks.push(task);
+                    }
+                }
+            }
+            other => {
+                if let Some(ctx) = &ctx {
+                    perform(ctx, other);
+                }
+            }
         }
     };
-    poller.abort();
+    if let Some(poller) = poller {
+        poller.abort();
+    }
+    rx.close();
+    let _ = input.join();
+    // Closing a standalone dialog also exits the process. Finish writes and
+    // alias synchronization that would otherwise continue behind the pool view.
+    for task in model_tasks {
+        let _ = task.await;
+    }
     outcome
 }
 

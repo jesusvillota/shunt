@@ -76,11 +76,11 @@ fn ranking_line(dialog: &ModelsDialog) -> Line<'static> {
     }
 }
 
-pub(super) fn render(frame: &mut Frame, dialog: &ModelsDialog) {
+pub(super) fn render(frame: &mut Frame, dialog: &ModelsDialog, area: ratatui::layout::Rect) {
     if let Some(picker) = &dialog.picker {
         let title = ["Ranker platform", "Ranker model", "Ranker effort"][picker.step];
         let rows = dialog.picker_rows();
-        let room = frame.area().height.saturating_sub(10).max(1) as usize;
+        let room = area.height.saturating_sub(10).max(1) as usize;
         let skip = picker.at.saturating_sub(room - 1);
         let mut lines: Vec<Line> = rows
             .into_iter()
@@ -103,7 +103,7 @@ pub(super) fn render(frame: &mut Frame, dialog: &ModelsDialog) {
             }
         }
         lines.push(Line::from("↑↓ choose · Enter continue/save · Esc cancel"));
-        let rect = popup(frame.area(), 92, lines.len() as u16 + 4);
+        let rect = popup(area, 92, lines.len() as u16 + 4);
         frame.render_widget(Clear, rect);
         frame.render_widget(
             Paragraph::new(lines).block(Block::bordered().title(title)),
@@ -161,7 +161,7 @@ pub(super) fn render(frame: &mut Frame, dialog: &ModelsDialog) {
         Catalog::Ready(_) => {
             let rows = dialog.rows();
             let opencode = dialog.platform() == "opencode";
-            let room = frame.area().height.saturating_sub(16).max(3) as usize;
+            let room = area.height.saturating_sub(16).max(3) as usize;
             let skip = dialog.at.saturating_sub(room - 1);
             for (i, row) in rows.iter().enumerate().skip(skip).take(room) {
                 let marker = if i == dialog.at { "▶ " } else { "  " };
@@ -223,7 +223,7 @@ pub(super) fn render(frame: &mut Frame, dialog: &ModelsDialog) {
         Style::new().dark_gray(),
     ));
     let height = lines.len() as u16 + 4;
-    let rect = popup(frame.area(), 92, height);
+    let rect = popup(area, 92, height);
     frame.render_widget(Clear, rect);
     frame.render_widget(
         Paragraph::new(lines).block(Block::bordered().title(" Models ")),

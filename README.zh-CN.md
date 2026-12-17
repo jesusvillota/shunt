@@ -206,6 +206,8 @@ OpenAI 的 Thibault Sottiaux 已公开欢迎通过其他编码 harness 运行 Co
 | 只读账户池快照 (`shunt pool`, `shunt pool --json`, `shunt pool --client <name>`) — 各账户状态、5h/7d 用量、Antigravity 配额和重置时间 | 默认构建包含；配置 `[server.admin]` 和 read 级令牌 | [指南（英文）](docs/pool-tui.md) |
 | 实时终端账户池监视器 (`shunt tui`) —— 按提供商显示 5 小时/7 天用量、暂停、提供商开关、三种排序模式（custom order/balanced/weekly reset），以及托管账户的添加和带确认的删除，并同步编辑对应的 `shunt.toml` 账户池，以及 Models 对话框（`M`）——为 `goal` 工具和 `/delegate-cli` 开关 codex、opencode、agy 的模型，并从本地 opencode 日志显示各 OpenCode 免费模型的可达/限流状态，按 `r` 用无头 agent 重新排列 OpenCode 免费模型 | 编译时选择启用 —— `cargo build --release --features tui`（**默认关闭**），并需要带 write 凭据的 `[server.admin]` | [指南（英文）](docs/pool-tui.md) |
 
+运行 `shunt tui --models-only` 可单独打开 Models 对话框。它需要 `tui` 构建功能，使用当前终端，无需账户管理员令牌。
+
 CLI 客户端可通过 `shunt tui --commands-v1` 使用账户控制功能。参见 [JSON Lines 协议（英文）](docs/pool-tui.md#account-commands-for-other-clients)。
 
 在 Models 对话框按 `s`，依次选择排名 agent 的平台、模型和推理强度。用方向键选择，Enter 进入下一步，最后一步按 Enter 保存，Esc 取消。`opencode` 选项卡显示 `platform · model · effort`（`default` 表示 CLI 默认值）。模型来自现有目录；Codex 显示各模型支持的推理强度。Claude 提供最新的 `sonnet`、`opus` 和 `haiku` 别名。选择以 `"ranker": {"platform": "codex", "model": "gpt-6-sol", "effort": "high"}` 保存到 `~/.shunt/models.json`。model 和 effort 均可省略。旧的 `"ranker": "claude"` 继续使用原有命令；更改排名 agent 前，字符串格式保持不变。Claude 和 AGY 传入 `--model`、`--effort`；Codex 传入 `-m` 和 `-c 'model_reasoning_effort="high"'`。OpenCode 传入 `-m`，但已安装的 CLI 没有强度参数，因此忽略 effort。AGY 未指定模型时仍通过 `claude -p` 使用原有 Antigravity 默认模型。`chatgptweb` 仍被拒绝，因为 shunt 无法启动其浏览器会话。
