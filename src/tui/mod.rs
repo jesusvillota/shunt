@@ -8,7 +8,9 @@
 mod add;
 mod app;
 pub mod client;
+mod commands;
 mod config_edit;
+pub use commands::run_commands_v1;
 pub mod model;
 mod models;
 mod prefs;
@@ -79,12 +81,17 @@ enum Msg {
 
 use crate::pool::resolve_token;
 
-pub fn run(options: Options) -> anyhow::Result<()> {
-    let token = resolve_token(options.token)?;
+fn connect(options: &Options) -> anyhow::Result<Client> {
+    let token = resolve_token(options.token.clone())?;
     let base = options
         .url
+        .clone()
         .unwrap_or_else(|| crate::dashboard::gateway_base_url(options.config.as_deref()));
-    let client = Client::new(&base, &options.header, &token)?;
+    Client::new(&base, &options.header, &token)
+}
+
+pub fn run(options: Options) -> anyhow::Result<()> {
+    let client = connect(&options)?;
     let interval = Duration::from_millis(options.interval_ms.max(MIN_INTERVAL_MS));
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -148,6 +155,8 @@ struct Ctx {
     tx: mpsc::UnboundedSender<Msg>,
     refresh: Arc<Notify>,
     config: Option<PathBuf>,
+    /// Headless callers handle browser opening and refresh scheduling.
+    commands: bool,
     /// Config edits are read-modify-write; two in flight would lose one.
     edit_lock: Arc<Mutex<()>>,
 }
@@ -160,6 +169,9 @@ impl Ctx {
     /// Refresh now, and again once the gateway has had time to reload a config
     /// change.
     fn refresh_soon(&self, after_config_write: bool) {
+        if self.commands {
+            return;
+        }
         self.refresh.notify_one();
         if after_config_write {
             let refresh = self.refresh.clone();
@@ -182,6 +194,15 @@ impl Ctx {
             .await
             .context("config edit task failed")??;
         Ok(path)
+    }
+
+    fn detail(&self, error: anyhow::Error) -> String {
+        if self.commands {
+            // Error sources may contain config contents or HTTP response bodies.
+            error.to_string()
+        } else {
+            format!("{error:#}")
+        }
     }
 }
 
@@ -218,7 +239,7 @@ fn perform(ctx: &Ctx, effect: Effect) {
                         "{} {label}",
                         if paused { "paused" } else { "resumed" }
                     )),
-                    Err(e) => Notice::Error(format!("{e:#}")),
+                    Err(e) => Notice::Error(ctx.detail(e)),
                 };
                 ctx.say(notice);
                 ctx.refresh_soon(false);
@@ -236,7 +257,7 @@ fn perform(ctx: &Ctx, effect: Effect) {
                     match ctx.client.set_paused(&provider, account_ref, !on).await {
                         Ok(()) => done += 1,
                         Err(e) => {
-                            notice = Some(Notice::Error(format!("{e:#}")));
+                            notice = Some(Notice::Error(ctx.detail(e)));
                             break;
                         }
                     }
@@ -269,7 +290,7 @@ fn perform(ctx: &Ctx, effect: Effect) {
                     }
                     Err(e) => {
                         let _ = ctx.tx.send(Msg::RanksFailed(provider));
-                        Notice::Error(format!("{e:#}"))
+                        Notice::Error(ctx.detail(e))
                     }
                 });
                 ctx.refresh_soon(true);
@@ -291,11 +312,11 @@ fn perform(ctx: &Ctx, effect: Effect) {
                             ))
                         }
                         Err(e) => Notice::Error(format!(
-                            "{provider}: priorities cleared in {}, but weekly reset could not be disabled: {e:#}",
-                            file_name(&path)
+                            "{provider}: priorities cleared in {}, but weekly reset could not be disabled: {}",
+                            file_name(&path), ctx.detail(e)
                         )),
                     },
-                    Err(e) => Notice::Error(format!("{e:#}")),
+                    Err(e) => Notice::Error(ctx.detail(e)),
                 });
                 ctx.refresh_soon(true);
             });
@@ -330,10 +351,11 @@ fn perform(ctx: &Ctx, effect: Effect) {
                             }
                         }
                         Err(e) => Notice::Error(format!(
-                            "weekly-reset setting updated, but refreshing the pool failed: {e:#}"
+                            "weekly-reset setting updated, but refreshing the pool failed: {}",
+                            ctx.detail(e)
                         )),
                     },
-                    Err(e) => Notice::Error(format!("{e:#}")),
+                    Err(e) => Notice::Error(ctx.detail(e)),
                 };
                 ctx.say(notice);
                 ctx.refresh_soon(false);
@@ -367,13 +389,16 @@ fn perform(ctx: &Ctx, effect: Effect) {
                     })
                     .await
                 {
-                    ctx.say(Notice::Error(format!("cannot safely delete {name}: {e:#}")));
+                    ctx.say(Notice::Error(format!(
+                        "cannot safely delete {name}: {}",
+                        ctx.detail(e)
+                    )));
                     return;
                 }
 
                 if let Err(e) = ctx.client.delete_account(kind, &name).await {
                     ctx.say(Notice::Error(format!(
-                        "{name} was removed from shunt.toml, but its credential was not deleted: {e:#}"
+                        "{name} was removed from shunt.toml, but its credential was not deleted: {}", ctx.detail(e)
                     )));
                     ctx.refresh_soon(false);
                     return;
@@ -480,26 +505,35 @@ fn perform(ctx: &Ctx, effect: Effect) {
             // Best effort: losing display prefs must never interrupt monitoring.
             tokio::spawn(async move {
                 let prefs = prefs::DisplayPrefs { hidden, order };
-                if let Err(e) = prefs::save(&prefs) {
-                    ctx.say(Notice::Error(format!("display prefs not saved: {e:#}")));
+                match prefs::save(&prefs) {
+                    Err(e) => ctx.say(Notice::Error(format!(
+                        "display prefs not saved: {}",
+                        ctx.detail(e)
+                    ))),
+                    Ok(()) if ctx.commands => {
+                        ctx.say(Notice::Info("display preferences saved".into()))
+                    }
+                    Ok(()) => {}
                 }
             });
         }
         Effect::Add(add::Effect::Start { target, name }) => {
             tokio::spawn(async move {
                 let result = ctx.client.start_account(target.kind, &name).await;
-                if let Ok(url) = &result {
-                    open_browser(url);
+                if !ctx.commands {
+                    if let Ok(url) = &result {
+                        open_browser(url);
+                    }
                 }
                 let _ = ctx
                     .tx
-                    .send(Msg::AddStarted(result.map_err(|e| format!("{e:#}"))));
+                    .send(Msg::AddStarted(result.map_err(|e| ctx.detail(e))));
             });
         }
         Effect::Add(add::Effect::Complete { target, name, code }) => {
             tokio::spawn(async move {
                 if let Err(e) = ctx.client.complete_account(target.kind, &name, &code).await {
-                    let _ = ctx.tx.send(Msg::AddCompleted(Err(format!("{e:#}"))));
+                    let _ = ctx.tx.send(Msg::AddCompleted(Err(ctx.detail(e))));
                     return;
                 }
                 // The credentials are stored. Make sure the pool includes the
@@ -518,7 +552,8 @@ fn perform(ctx: &Ctx, effect: Effect) {
                         file_name(&path)
                     )),
                     Err(e) => Notice::Error(format!(
-                        "{name} was stored, but shunt.toml was not updated: {e:#}"
+                        "{name} was stored, but shunt.toml was not updated: {}",
+                        ctx.detail(e)
                     )),
                 };
                 let _ = ctx.tx.send(Msg::AddCompleted(Ok(notice)));
@@ -542,6 +577,7 @@ async fn event_loop(
         tx: tx.clone(),
         refresh: refresh.clone(),
         config,
+        commands: false,
         edit_lock: Arc::new(Mutex::new(())),
     };
 

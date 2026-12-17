@@ -16,6 +16,7 @@ pub struct Client {
     base: String,
     header: String,
     token: String,
+    expose_error_body: bool,
 }
 
 impl Client {
@@ -29,7 +30,12 @@ impl Client {
             base: base.trim_end_matches('/').to_string(),
             header: header.to_string(),
             token: token.to_string(),
+            expose_error_body: true,
         })
+    }
+
+    pub(super) fn redact_error_bodies(&mut self) {
+        self.expose_error_body = false;
     }
 
     pub fn base(&self) -> &str {
@@ -40,6 +46,27 @@ impl Client {
         format!("{}/admin/api{path}", self.base)
     }
 
+    pub(super) async fn require_write_access(&self) -> anyhow::Result<()> {
+        #[derive(serde::Deserialize)]
+        struct Session {
+            access: String,
+        }
+
+        let response = self
+            .http
+            .get(self.url("/session"))
+            .header(&self.header, &self.token)
+            .send()
+            .await
+            .context("gateway unreachable")?;
+        let session: Session = ok_json(response, false).await?;
+        anyhow::ensure!(
+            session.access == "write",
+            "this admin token is read-only; a write key is needed"
+        );
+        Ok(())
+    }
+
     pub async fn fetch_pool(&self) -> anyhow::Result<Snapshot> {
         let response = self
             .http
@@ -48,7 +75,7 @@ impl Client {
             .send()
             .await
             .context("gateway unreachable")?;
-        let body: PoolResponse = ok_json(response).await?;
+        let body: PoolResponse = ok_json(response, self.expose_error_body).await?;
         Ok(Snapshot::from_response(body))
     }
 
@@ -72,7 +99,7 @@ impl Client {
             .send()
             .await
             .context("gateway unreachable")?;
-        ok_empty(response).await
+        ok_empty(response, self.expose_error_body).await
     }
 
     pub async fn set_sort_by_weekly_reset(
@@ -93,7 +120,7 @@ impl Client {
             .send()
             .await
             .context("gateway unreachable")?;
-        ok_empty(response).await
+        ok_empty(response, self.expose_error_body).await
     }
 
     /// Begin browser provisioning of a new account (`kind` is the admin API's
@@ -115,7 +142,7 @@ impl Client {
             .send()
             .await
             .context("gateway unreachable")?;
-        let started: serde_json::Value = ok_json(response).await?;
+        let started: serde_json::Value = ok_json(response, self.expose_error_body).await?;
         started["authorize_url"]
             .as_str()
             .map(str::to_string)
@@ -135,7 +162,7 @@ impl Client {
             .send()
             .await
             .context("gateway unreachable")?;
-        ok_empty(response).await
+        ok_empty(response, self.expose_error_body).await
     }
 
     /// Finish provisioning with the code (or callback URL) the operator pasted.
@@ -151,20 +178,26 @@ impl Client {
             .send()
             .await
             .context("gateway unreachable")?;
-        ok_empty(response).await
+        ok_empty(response, self.expose_error_body).await
     }
 }
 
-async fn ok_empty(response: reqwest::Response) -> anyhow::Result<()> {
-    check(response).await.map(|_| ())
+async fn ok_empty(response: reqwest::Response, expose_error_body: bool) -> anyhow::Result<()> {
+    check(response, expose_error_body).await.map(|_| ())
 }
 
-async fn ok_json<T: serde::de::DeserializeOwned>(response: reqwest::Response) -> anyhow::Result<T> {
-    let response = check(response).await?;
+async fn ok_json<T: serde::de::DeserializeOwned>(
+    response: reqwest::Response,
+    expose_error_body: bool,
+) -> anyhow::Result<T> {
+    let response = check(response, expose_error_body).await?;
     response.json().await.context("unexpected pool response")
 }
 
-async fn check(response: reqwest::Response) -> anyhow::Result<reqwest::Response> {
+async fn check(
+    response: reqwest::Response,
+    expose_error_body: bool,
+) -> anyhow::Result<reqwest::Response> {
     let status = response.status();
     if status.is_success() {
         return Ok(response);
@@ -177,6 +210,7 @@ async fn check(response: reqwest::Response) -> anyhow::Result<reqwest::Response>
         StatusCode::NOT_FOUND => {
             bail!("not found (404): account is gone, or the gateway predates pause support")
         }
+        _ if !expose_error_body => bail!("gateway answered {status}"),
         _ => {
             let text = response.text().await.unwrap_or_default();
             bail!("gateway answered {status}: {}", server_message(&text))

@@ -122,6 +122,9 @@ enum Command {
         /// Poll interval in milliseconds (minimum 500).
         #[arg(long, default_value_t = 2000)]
         interval_ms: u64,
+        /// Serve version 1 account commands as JSON lines on stdin and stdout.
+        #[arg(long, conflicts_with = "token")]
+        commands_v1: bool,
         /// The config file the gateway runs; `shunt tui` edits it to save
         /// rankings and added accounts.
         #[arg(long)]
@@ -352,8 +355,16 @@ fn main() -> anyhow::Result<()> {
             token,
             header,
             interval_ms,
+            commands_v1,
             config,
-        }) => top(url, token, header, interval_ms, config.or(cli.config)),
+        }) => top(
+            url,
+            token,
+            header,
+            interval_ms,
+            config.or(cli.config),
+            commands_v1,
+        ),
         Some(Command::Token) => runtime()?.block_on(token()),
         Some(Command::Init {
             upstream,
@@ -483,14 +494,20 @@ fn top(
     header: String,
     interval_ms: u64,
     config: Option<PathBuf>,
+    commands_v1: bool,
 ) -> anyhow::Result<()> {
-    shunt::tui::run(shunt::tui::Options {
+    let options = shunt::tui::Options {
         url,
         token,
         header,
         interval_ms,
         config,
-    })
+    };
+    if commands_v1 {
+        shunt::tui::run_commands_v1(options)
+    } else {
+        shunt::tui::run(options)
+    }
 }
 
 #[cfg(not(feature = "tui"))]
@@ -500,6 +517,7 @@ fn top(
     _header: String,
     _interval_ms: u64,
     _config: Option<PathBuf>,
+    _commands_v1: bool,
 ) -> anyhow::Result<()> {
     anyhow::bail!("this build has no terminal monitor; rebuild with `cargo build --features tui`")
 }
