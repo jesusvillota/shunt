@@ -333,6 +333,81 @@ silently shrink the pool; that provider then pools exactly its listed accounts, 
 store account added *outside* this program must be listed by hand. YAML configs are not
 edited.
 
+## Account commands for other clients
+
+Start one child process per account view with
+`shunt tui --commands-v1 --config /path/to/shunt.toml`. Build with `--features tui`.
+Use the gateway's config file and the same `--url`, `--header` and admin token
+environment or file lookup as the TUI. Keep the child alive so switching a
+provider back on remembers which accounts the switch paused. Use a single
+writer for the same config and display preferences. Config writes need a
+write-tier token and a gateway with `GET /admin/api/session`.
+
+Send UTF-8 JSON, one object per line on stdin. Read one JSON object per line
+from stdout and wait for each response before sending the next request.
+Close stdin to end the session. The child makes no periodic requests. The
+caller decides when to read the pool again, including after the gateway has
+had time to reload a config change.
+
+```jsonl
+{"action":"snapshot"}
+{"action":"help","provider":"codex","account_ref":"exact-ref"}
+{"action":"pause","provider":"codex","account_ref":"exact-ref"}
+{"action":"switch_provider","provider":"codex"}
+{"action":"hide","provider":"codex"}
+{"action":"unhide","provider":"codex"}
+{"action":"cycle_ranking","provider":"codex"}
+{"action":"move_up","provider":"codex","account_ref":"exact-ref"}
+{"action":"move_down","provider":"codex"}
+```
+
+The account ref comes from the gateway. A missing ref is reported as
+`null` in the snapshot. Use the exact provider name and ref for account
+actions. Omitting `account_ref` for a move reorders the provider section.
+The snapshot includes all providers, including hidden providers, and
+`hidden` and `order` are the saved display preferences. The provider
+entries carry `name`, `on`, `ranking`, `account_kind`, and `accounts`.
+Each account carries `name`, `account_ref`, `paused`, and `state`.
+Use `shunt pool --json` or the admin pool API for usage and quota data.
+Both `snapshot` and `help` accept an optional provider and account ref to
+choose the footer context. `help` also returns the TUI help text in `help`.
+
+Successful actions return `{"status":"ok","hint":"…"}` and may include a
+`message`. Errors return `{"status":"error","message":"…"}`. A failure
+message can describe changes already made, such as a config edit followed
+by a failed gateway request.
+
+```jsonl
+{"action":"delete","provider":"codex","account_ref":"exact-ref"}
+{"action":"confirm_delete"}
+```
+
+The delete request returns
+`{"status":"confirm_delete","provider":"codex","name":"work","hint":"y delete · n/Esc cancel"}`.
+Ask the operator before sending `confirm_delete`. Send `{"action":"cancel"}`
+to dismiss the prompt.
+
+```jsonl
+{"action":"add","provider":"codex","name":"work"}
+{"action":"relogin","provider":"codex","account_ref":"exact-ref"}
+{"action":"complete_login","code":"operator-pasted-code-or-callback"}
+```
+
+Use either `add` or `relogin` to begin. The reply is
+`{"status":"authorize","url":"https://…","account_kind":"codex","hint":"Enter continue · Esc cancel"}`.
+Open the authorization URL for the operator and ask for the code (Claude)
+or full callback URL (Codex or Antigravity). Pass it only on stdin and
+keep the authorization URL and pasted value out of logs. Completion may
+wait for the upstream exchange. An error with `"retry_login":true` keeps
+the same prompt open for another paste. The operator can send `cancel`
+instead. A completed gateway login can succeed even when updating
+`shunt.toml` fails. The reply reports that partial change.
+
+Navigation, folding, and clipboard support belong to the client. The
+version 1 protocol covers account and provider commands. The Models dialog
+remains in the interactive TUI, with `shunt models --json` available for
+reading the model list.
+
 ## Tests
 
 `src/tui/` unit tests cover the state ladder, the three-mode cycle and ordering, cursor and

@@ -14,6 +14,7 @@ fn context(server: &MockServer, config: Option<PathBuf>) -> (Ctx, mpsc::Unbounde
             tx,
             refresh: Arc::new(Notify::new()),
             config,
+            commands: false,
             edit_lock: Arc::new(Mutex::new(())),
         },
         rx,

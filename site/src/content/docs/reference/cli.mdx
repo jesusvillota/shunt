@@ -114,6 +114,8 @@ Press `s` in the Models dialog to select the ranker platform, model and effort. 
 
 The OpenCode rerank asks the agent for one best-first order: `{"order": ["opencode/<id>", ...]}`. The prompt includes the live model ids and the exact text from `~/.shunt/opencode-rank-criteria.md`. This file accepts any plain text. The default asks for agentic coding in real repositories: reading code, editing files, running tools and tests, and following instructions. It also asks for current benchmarks, especially agentic-coding benchmarks. Shunt drops unknown ids, removes duplicates, and appends missing live ids in catalog order. The dialog shows rank numbers and `ranked_at`. `shunt models opencode --json` includes `rank`; `opencode_rank` stores only `ranked_at` and `order`. Old `scores` data is ignored on load and dropped on the next save. Invalid JSON, a timeout, or a missing `order` array keeps the old ranking and shows the error. A missing criteria file gets the default text. Files byte-identical to the TASK-004 or TASK-006 defaults are rewritten once; edited files stay unchanged.
 
+Other CLI clients can use `shunt tui --commands-v1` for account and provider controls over JSON lines. See the [protocol and examples](https://github.com/jesusvillota/shunt/blob/main/docs/pool-tui.md#account-commands-for-other-clients).
+
 ## `shunt check`
 
 Validate the resolved configuration and exit (`shunt --check` also works):

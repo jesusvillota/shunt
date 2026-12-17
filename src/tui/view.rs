@@ -355,14 +355,14 @@ fn render_list(frame: &mut Frame, app: &mut App, heading: Rect, list: Rect, now:
     }
 }
 
-fn render_footer(frame: &mut Frame, app: &App, area: Rect) {
+pub(super) fn footer_hint(app: &App) -> String {
     // The hidden count lives here, not in the list: `u unhide (2)`.
     let unhide = if app.hidden.is_empty() {
         String::new()
     } else {
         format!(" · u unhide ({})", app.hidden.len())
     };
-    let hint = if app.dialog.is_some() {
+    if app.dialog.is_some() {
         "Enter continue · Esc cancel".to_string()
     } else if app.delete_confirm.is_some() {
         "y delete · n/Esc cancel".to_string()
@@ -391,7 +391,11 @@ fn render_footer(frame: &mut Frame, app: &App, area: Rect) {
         format!(
             "p pause · h hide{unhide} · m cycle ranking · Shift+↑↓ move · a add · r re-login · d delete · Esc deselect · ? help · q quit"
         )
-    };
+    }
+}
+
+fn render_footer(frame: &mut Frame, app: &App, area: Rect) {
+    let hint = footer_hint(app);
     // ponytail: notice gets its own line so the hints below never hide.
     let notice = match app.current_notice() {
         Some(Notice::Info(text)) => Line::from(format!(" {text}")).green(),
@@ -582,8 +586,8 @@ fn tail(text: &str, max: usize) -> String {
     text.chars().skip(skip).collect()
 }
 
-fn render_help(frame: &mut Frame, area: Rect) {
-    let text = [
+pub(super) fn help_text() -> String {
+    [
         "Each provider has its own section. A row is only highlighted once you",
         "pick it (arrow keys or a click); click empty space or press Esc to unpick.",
         "",
@@ -594,7 +598,7 @@ fn render_help(frame: &mut Frame, area: Rect) {
         "  u               unhide one hidden provider (picker)",
         "  m               cycle custom order → balanced → weekly reset → custom order",
         "                    balanced     headroom (or configured soonest-reset order)",
-        "                    weekly reset earliest weekly refill; affects ALL pooled providers",
+        "                    weekly reset earliest weekly refill for this provider",
         "                    custom order your own 1, 2, 3… — number 1 is drawn first",
         "  Shift+↑↓ / K J  on an account: move it up/down the custom order;",
         "                  on a provider header: move the whole section",
@@ -607,13 +611,17 @@ fn render_help(frame: &mut Frame, area: Rect) {
         "Pause/switch-off last until the gateway restarts. Hiding and section order",
         "are this terminal's own display preferences (~/.shunt/top.json); routing",
         "is untouched. Custom order and pool membership are saved in shunt.toml.",
-        "Balanced disables weekly reset for all providers until gateway restart.",
+        "Balanced disables weekly reset for this provider until gateway restart.",
         "Weekly reset lasts until gateway restart; delete removes the credential.",
         "Open conversations stay on the account they started with.",
         "",
         "Press any key to close.",
     ]
-    .join("\n");
+    .join("\n")
+}
+
+fn render_help(frame: &mut Frame, area: Rect) {
+    let text = help_text();
     let rect = popup(area, 100, 31);
     frame.render_widget(Clear, rect);
     frame.render_widget(
