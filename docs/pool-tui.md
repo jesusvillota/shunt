@@ -108,12 +108,13 @@ their existing usage bars and resets.
 | :-- | :-- |
 | `↑`/`↓`, `j`/`k`, `PgUp`/`PgDn`, click | Choose a provider line or an account |
 | `Esc`, click on empty space | Unselect |
-| `p` / `Space` | Pause or resume the chosen account |
+| `p` | Pause or resume the chosen account, or all accounts on the chosen provider header |
+| Click a provider header’s arrow | Fold or unfold the section |
 | `o` | Switch the chosen account's whole provider on or off |
 | `h` | Hide the chosen account's provider section (display only) |
 | `u` | Unhide one hidden provider (picker) |
 | `m` | Cycle **custom order → balanced → weekly reset → custom order** |
-| `Shift+↑`/`Shift+↓` (or `K`/`J`) | On an account: move it up or down a custom order; on a provider header: move the whole section |
+| `Shift+↑`/`Shift+↓` | On an account: move it up or down a custom order; on a provider header: move the whole section |
 | `a` | Add an account |
 | `r` | Sign the selected account in again (keeps its config entry, client pins and priority) |
 | `d` | Delete the selected account (asks for `y`/`n` confirmation first) |
@@ -185,7 +186,7 @@ bar reads `u unhide (n)`, with `n` the hidden count.
 
 Hiding is **display-only** and must not be confused with `o`: a hidden provider
 keeps routing traffic exactly as before, it just is not drawn. `Shift+↑`/`Shift+↓`
-(or `K`/`J`) on a provider header moves the whole section up or down; on an account
+on a provider header moves the whole section up or down; on an account
 row the same binding keeps moving the account through its custom order.
 
 Both are this terminal's own preferences, stored in `~/.shunt/top.json` and

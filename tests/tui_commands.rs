@@ -20,6 +20,8 @@ struct Pool {
     weekly: bool,
     deleted: bool,
     read_only: bool,
+    work_priority: Option<u32>,
+    spare_priority: Option<u32>,
 }
 
 #[tokio::test]
@@ -37,10 +39,10 @@ async fn account_commands_share_gateway_config_and_display_behavior() {
                 Json(json!({"providers": [{
                     "provider":"codex","auth":"chatgpt_oauth","sort_by_weekly_reset":pool.weekly,
                     "accounts":[
-                        {"name":"work","account_ref":"exact/ref","paused":pool.work_paused},
-                        {"name":"spare","account_ref":"spare-ref","paused":true}
+                        {"name":"work","account_ref":"exact/ref","paused":pool.work_paused,"priority":pool.work_priority},
+                        {"name":"spare","account_ref":"spare-ref","paused":true,"priority":pool.spare_priority}
                     ]
-                }]}))
+                }, {"provider":"anthropic"}]}))
             }
         }).patch(|State(state): State<Arc<Mutex<Pool>>>, Json(body): Json<Value>| async move {
             assert_eq!(body["provider"], "codex");
@@ -106,8 +108,20 @@ async fn account_commands_share_gateway_config_and_display_behavior() {
         );
         assert!(snapshot["hint"].as_str().unwrap().contains("M: models"));
         let header = request(json!({"action":"help","provider":"codex"}));
-        assert!(header["hint"].as_str().unwrap().contains("Space fold"));
-        assert!(header["help"].as_str().unwrap().contains("Shift+"));
+        let hint = header["hint"].as_str().unwrap();
+        assert!(hint.contains("p pause/resume all · Shift+↑↓ move"));
+        assert!(!hint.contains("Space"));
+        let help = header["help"].as_str().unwrap();
+        assert!(help.contains("Shift+↑↓"));
+        assert!(help.contains("click arrow"));
+        assert!(!help.contains("Space"));
+        assert!(!help.contains("/ K J"));
+        let account =
+            request(json!({"action":"help","provider":"codex","account_ref":"exact/ref"}));
+        let hint = account["hint"].as_str().unwrap();
+        assert!(hint.contains("p pause ·"));
+        assert!(hint.contains("Shift+↑↓ move"));
+        assert!(!hint.contains("Space"));
         assert_eq!(
             request(json!({"action":"pause","provider":"codex","account_ref":"work"}))["status"],
             "error"
@@ -152,6 +166,64 @@ async fn account_commands_share_gateway_config_and_display_behavior() {
         assert!(std::fs::read_to_string(&config)
             .unwrap()
             .contains("priority"));
+
+        let priorities = || {
+            let config: toml::Value =
+                toml::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
+            let accounts = config["providers"]["codex"]["accounts"].as_array().unwrap();
+            let priority = |name| {
+                accounts
+                    .iter()
+                    .find(|account| account["name"].as_str() == Some(name))
+                    .unwrap()["priority"]
+                    .as_integer()
+                    .unwrap()
+            };
+            (priority("work"), priority("spare"))
+        };
+        {
+            let mut pool = state_for_child.lock().unwrap();
+            pool.work_priority = Some(2);
+            pool.spare_priority = Some(1);
+            pool.read_only = true;
+        }
+        let move_up = json!({"action":"move_up","provider":"codex","account_ref":"exact/ref"});
+        let before = priorities();
+        let denied = request(move_up.clone());
+        assert_eq!(denied["status"], "error");
+        assert!(denied["message"].as_str().unwrap().contains("read-only"));
+        assert_eq!(priorities(), before);
+
+        // Section order is local and stays writable with a read-only token.
+        for (action, order) in [
+            ("move_up", json!(["anthropic", "codex"])),
+            ("move_down", json!(["codex", "anthropic"])),
+        ] {
+            assert_eq!(
+                request(json!({"action":action,"provider":"anthropic"}))["status"],
+                "ok"
+            );
+            let display: Value =
+                serde_json::from_slice(&std::fs::read(home.join(".shunt/top.json")).unwrap())
+                    .unwrap();
+            assert_eq!(display["order"], order);
+        }
+
+        state_for_child.lock().unwrap().read_only = false;
+        assert_eq!(request(move_up)["status"], "ok");
+        assert_eq!(priorities(), (1, 2));
+        // Simulate the gateway applying the TOML edit.
+        {
+            let mut pool = state_for_child.lock().unwrap();
+            pool.work_priority = Some(1);
+            pool.spare_priority = Some(2);
+        }
+        assert_eq!(
+            request(json!({"action":"move_down","provider":"codex","account_ref":"exact/ref"}))
+                ["status"],
+            "ok"
+        );
+        assert_eq!(priorities(), (2, 1));
 
         assert_eq!(
             request(json!({"action":"add","provider":"codex","name":"Bad Name"}))["status"],
