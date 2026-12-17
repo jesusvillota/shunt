@@ -495,7 +495,7 @@ fn weekly_reset_header_and_rows_follow_the_pool_flag_but_custom_stays_custom() {
 }
 
 #[test]
-fn help_describes_the_three_mode_cycle_and_global_scope() {
+fn help_describes_the_three_mode_cycle_and_provider_scope() {
     let mut app = app(vec![]);
     app.show_help = true;
     let (screen, _) = draw(&mut app, 120, 34);
@@ -503,8 +503,14 @@ fn help_describes_the_three_mode_cycle_and_global_scope() {
         screen.contains("custom order → balanced → weekly reset → custom order"),
         "{screen}"
     );
-    assert!(screen.contains("ALL pooled providers"), "{screen}");
-    assert!(screen.contains("until gateway restart"), "{screen}");
+    assert!(
+        screen.contains("earliest weekly refill for this provider"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("Balanced disables weekly reset for this provider until gateway restart"),
+        "{screen}"
+    );
 }
 
 #[test]
