@@ -394,7 +394,7 @@ pub(super) fn footer_hint(app: &App) -> String {
         format!("↑↓ or click: select{unhide} · a: add account · M: models · ?: help · q: quit")
     } else if app.header_selected() {
         format!(
-            "p pause/resume all · Space fold · m cycle ranking · h hide{unhide} · a add · Esc deselect · ? help · q quit"
+            "p pause/resume all · Shift+↑↓ move · m cycle ranking · h hide{unhide} · a add · Esc deselect · ? help · q quit"
         )
     } else {
         format!(
@@ -602,14 +602,14 @@ pub(super) fn help_text() -> String {
         "",
         "  ↑↓ / j k        move · PgUp/PgDn jump",
         "  p               pause or resume the selected account; on a provider header, all its accounts",
-        "  Space           pause the selected account; on a provider header, fold or unfold it",
+        "  click arrow     fold or unfold a provider section",
         "  h               hide the selected provider (display only — it still routes traffic)",
         "  u               unhide one hidden provider (picker)",
         "  m               cycle custom order → balanced → weekly reset → custom order",
         "                    balanced     headroom (or configured soonest-reset order)",
         "                    weekly reset earliest weekly refill for this provider",
         "                    custom order your own 1, 2, 3… — number 1 is drawn first",
-        "  Shift+↑↓ / K J  on an account: move it up/down the custom order;",
+        "  Shift+↑↓        on an account: move it up/down the custom order;",
         "                  on a provider header: move the whole section",
         "  a               add an account (it is added to the pool in shunt.toml)",
         "  r               sign the selected account in again (keeps its pins, priority and config)",

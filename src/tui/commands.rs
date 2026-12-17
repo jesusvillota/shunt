@@ -271,15 +271,15 @@ async fn handle(
                     if target.account_ref.is_none() {
                         return error("pause requires an account ref");
                     }
-                    (target, 'p', None)
+                    (target, KeyCode::Char('p'), None)
                 }
-                Request::SwitchProvider(target) => (target, 'o', None),
-                Request::Hide(target) => (target, 'h', None),
-                Request::CycleRanking(target) => (target, 'm', None),
-                Request::MoveUp(target) => (target, 'K', None),
-                Request::MoveDown(target) => (target, 'J', None),
-                Request::Relogin(target) => (target, 'r', None),
-                Request::Delete(target) => (target, 'd', None),
+                Request::SwitchProvider(target) => (target, KeyCode::Char('o'), None),
+                Request::Hide(target) => (target, KeyCode::Char('h'), None),
+                Request::CycleRanking(target) => (target, KeyCode::Char('m'), None),
+                Request::MoveUp(target) => (target, KeyCode::Up, None),
+                Request::MoveDown(target) => (target, KeyCode::Down, None),
+                Request::Relogin(target) => (target, KeyCode::Char('r'), None),
+                Request::Delete(target) => (target, KeyCode::Char('d'), None),
                 Request::Add { provider, name } => {
                     let target = Target {
                         provider,
@@ -292,24 +292,30 @@ async fn handle(
                     {
                         return error("provider cannot add accounts from the admin API");
                     }
-                    (target, 'a', Some(name))
+                    (target, KeyCode::Char('a'), Some(name))
                 }
                 _ => unreachable!("handled above"),
             };
             if let Err(message) = select(app, target) {
                 return error(message);
             }
-            let moves_account = matches!(shortcut, 'K' | 'J')
+            let is_move = matches!(shortcut, KeyCode::Up | KeyCode::Down);
+            let moves_account = is_move
                 && app
                     .selected
                     .as_ref()
                     .is_some_and(|selected| selected.account.is_some());
-            if shortcut == 'm' || moves_account {
+            if shortcut == KeyCode::Char('m') || moves_account {
                 if let Err(failure) = ctx.client.require_write_access().await {
                     return error(ctx.detail(failure));
                 }
             }
-            let mut effect = key(app, KeyCode::Char(shortcut));
+            let modifiers = if is_move {
+                KeyModifiers::SHIFT
+            } else {
+                KeyModifiers::NONE
+            };
+            let mut effect = app.on_key(KeyEvent::new(shortcut, modifiers));
             if let Some(name) = name {
                 // Use the form's validator and preserve its accepted input.
                 if let Some(dialog) = &mut app.dialog {

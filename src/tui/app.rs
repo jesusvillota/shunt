@@ -555,8 +555,6 @@ impl App {
             }
             KeyCode::Up if shift => self.move_rank(-1),
             KeyCode::Down if shift => self.move_rank(1),
-            KeyCode::Char('K') => self.move_rank(-1),
-            KeyCode::Char('J') => self.move_rank(1),
             KeyCode::Down | KeyCode::Char('j') => {
                 self.move_by(1);
                 Effect::None
@@ -575,11 +573,6 @@ impl App {
             }
             KeyCode::Char('p') if self.header_selected() => self.toggle_provider(),
             KeyCode::Char('p') => self.toggle_pause(),
-            KeyCode::Char(' ') if self.header_selected() => {
-                self.toggle_collapse();
-                Effect::None
-            }
-            KeyCode::Char(' ') => self.toggle_pause(),
             KeyCode::Char('o') => self.toggle_provider(),
             KeyCode::Char('h') | KeyCode::Char('H') => self.hide_selected(),
             KeyCode::Char('u') | KeyCode::Char('U') => self.open_unhide(),

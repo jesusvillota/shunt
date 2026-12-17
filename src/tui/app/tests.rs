@@ -131,6 +131,10 @@ fn clicking_a_line_selects_it_and_clicking_anywhere_else_deselects() {
     assert!(app.selected.is_some());
     app.on_mouse(click(5, 1)); // above the list
     assert_eq!(app.selected, None);
+    app.on_mouse(click(0, 3)); // header arrow
+    assert_eq!(app.entries().len(), 1);
+    app.on_mouse(click(0, 3));
+    assert_eq!(app.entries().len(), 3);
 }
 
 #[test]
@@ -274,7 +278,10 @@ fn a_failed_ranking_write_drops_the_optimistic_overlay() {
     app.on_key(key('j'));
     app.on_key(key('j'));
     app.on_key(key('j')); // account b (rank 2)
-    assert!(matches!(app.on_key(key('K')), Effect::SetRanks { .. }));
+    assert!(matches!(
+        app.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT)),
+        Effect::SetRanks { .. }
+    ));
     assert!(app.overlay.is_some());
 
     app.on_ranks_failed("claude");
@@ -399,7 +406,7 @@ fn custom_app() -> App {
 }
 
 #[test]
-fn shift_arrows_and_capitals_move_an_account_through_the_ranking() {
+fn shift_arrows_move_an_account_through_the_ranking() {
     let mut app = custom_app();
     app.on_key(key('j'));
     app.on_key(key('j')); // account a (rank 1)
@@ -416,7 +423,9 @@ fn shift_arrows_and_capitals_move_an_account_through_the_ranking() {
     // The cursor stays on b, now first, and the next move is computed from the new order.
     assert_eq!(sel(&app).unwrap().1.as_deref(), Some("ref-b"));
     assert_eq!(app.selected_index(), Some(1));
-    let Effect::SetRanks { ranks, .. } = app.on_key(key('J')) else {
+    let Effect::SetRanks { ranks, .. } =
+        app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT))
+    else {
         panic!("expected a ranking write");
     };
     assert_eq!(
@@ -430,12 +439,18 @@ fn moving_past_either_end_does_nothing_and_balanced_mode_refuses() {
     let mut app = custom_app();
     app.on_key(key('j'));
     app.on_key(key('j')); // rank 1
-    assert_eq!(app.on_key(key('K')), Effect::None);
+    assert_eq!(
+        app.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT)),
+        Effect::None
+    );
 
     let mut balanced = claude(vec![acct("a", None), acct("b", None)]);
     balanced.on_key(key('j'));
     balanced.on_key(key('j'));
-    assert_eq!(balanced.on_key(key('J')), Effect::None);
+    assert_eq!(
+        balanced.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT)),
+        Effect::None
+    );
     assert!(matches!(balanced.current_notice(), Some(Notice::Info(t)) if t.contains("custom")));
 }
 
@@ -756,16 +771,30 @@ fn section_order_survives_polls_and_new_providers_land_last() {
 }
 
 #[test]
-fn space_folds_a_header_and_pauses_an_account() {
-    let mut app = claude(vec![acct("a", None)]);
-    app.on_key(key('j')); // header
-    assert_eq!(app.on_key(key(' ')), Effect::None);
-    assert_eq!(app.entries().len(), 1, "only the header remains");
-    app.on_key(key(' '));
-    assert_eq!(app.entries().len(), 2);
-    app.on_key(key('j'));
+fn removed_keys_do_nothing_on_account_and_provider_rows() {
+    let mut app = three_providers();
+    app.on_key(code(KeyCode::Down)); // first header
+    app.on_key(code(KeyCode::Down)); // first account
+    app.on_key(key('j')); // middle header
+    let entries = app.entries().len();
+    for removed in ['K', 'J', ' '] {
+        assert_eq!(app.on_key(key(removed)), Effect::None);
+        assert!(app.header_selected());
+        assert_eq!(app.entries().len(), entries);
+        assert!(app.current_notice().is_none());
+    }
+    let mut app = custom_app();
+    app.on_key(code(KeyCode::Down)); // header
+    app.on_key(code(KeyCode::Down)); // first account
+    app.on_key(key('j')); // middle account, with room to move either way
+    assert_eq!(sel(&app).unwrap().1.as_deref(), Some("ref-b"));
+    for removed in ['K', 'J', ' '] {
+        assert_eq!(app.on_key(key(removed)), Effect::None);
+        assert_eq!(app.selected_index(), Some(2));
+        assert!(app.current_notice().is_none());
+    }
     assert!(matches!(
-        app.on_key(key(' ')),
+        app.on_key(key('p')),
         Effect::SetPaused { paused: true, .. }
     ));
 }
