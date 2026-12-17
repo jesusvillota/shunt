@@ -114,6 +114,8 @@ Models ダイアログで `s` を押し、ランキングエージェントの�
 
 OpenCode の再ランキングでは、エージェントが最良のモデルから順に並べた一覧を一つ返します: `{"order": ["opencode/<id>", ...]}`。プロンプトには現在のモデル ID と `~/.shunt/opencode-rank-criteria.md` の原文を含めます。このファイルは自由なプレーンテキストで記述できます。既定の基準は実際のリポジトリでのエージェントによるコーディングです。コードの読解、ファイル編集、ツールとテストの実行、指示への対応を評価します。最新のベンチマーク、特にエージェントによるコーディングのベンチマークも調べるよう求めます。Shunt は未知の ID と重複を除き、不足する現在の ID を一覧順で末尾に追加します。ダイアログには順位と `ranked_at` を表示します。`shunt models opencode --json` は `rank` を含み、`opencode_rank` は `ranked_at` と `order` だけを保存します。旧 `scores` データは読み込み時に無視し、次の保存時に削除します。不正な JSON、タイムアウト、`order` 配列の欠落では以前の順位を保持し、エラーを表示します。基準ファイルがなければ既定のテキストを作成します。TASK-004 または TASK-006 の既定値とバイト単位で一致するファイルだけを一度更新し、編集済みファイルは保持します。
 
+同じダイアログを直接開くには、`shunt tui --models-only [--config PATH]` を実行します。現在の端末を使い、アカウントのポーリングや管理トークンは不要です。Esc または q で閉じます。別の端末アプリから起動するときは、そのアプリの端末 UI を一時停止し、標準入力と標準出力を Shunt に継承させ、Shunt の終了後に UI を再開します。Shunt は実行中のモデル変更を終えてから終了します。
+
 他の CLI クライアントは `shunt tui --commands-v1` を使い、JSON Lines でアカウントとプロバイダーを操作できます。[プロトコルと例（英語）](https://github.com/jesusvillota/shunt/blob/main/docs/pool-tui.md#account-commands-for-other-clients)を参照してください。
 
 ## `shunt check`

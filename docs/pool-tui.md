@@ -203,6 +203,15 @@ off, `Tab` changes platform, and `f` flips the **filter** switch. While the filt
 `goal` tool and `/delegate-cli` see only the models that are on (they read them with
 `shunt models --json`); while it is off they see everything.
 
+From another terminal app, suspend its terminal UI and run `shunt tui --models-only`
+with inherited stdin and stdout. Pass `--config PATH` if the dialog should use a
+specific Shunt config for the Antigravity catalog and Codex alias sync. This mode
+requires a build with `--features tui` and skips the account poll and admin token.
+It uses the same model catalogs, preferences, OpenCode status and ranker controls
+as `M`. Catalogs and model actions still use their usual CLI or gateway credentials.
+Esc or q closes the dialog. Shunt finishes pending model changes before exiting,
+and the parent app can then resume its terminal UI.
+
 By default the newest version of each model family is on and every effort level of it stays on
 (`gpt-6.2-sol` on, `gpt-6.1-sol` off). A model with no version in its name stays on. Your changes are
 stored as overrides in `~/.shunt/models.json`, so a new model release can still move the default.

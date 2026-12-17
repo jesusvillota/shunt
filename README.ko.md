@@ -209,6 +209,8 @@ OpenAI의 Thibault Sottiaux는 다른 코딩 하네스를 통해 Codex를 실행
 | 읽기 전용 풀 스냅샷 (`shunt pool`, `shunt pool --json`, `shunt pool --client <name>`) — 계정별 가용 상태, 5h/7d 사용량, Antigravity 쿼터와 초기화 시간 | 기본 빌드에 포함; read 등급 토큰을 사용하는 `[server.admin]` | [가이드(영문)](docs/pool-tui.md) |
 | 실시간 터미널 풀 모니터 (`shunt tui`) — 공급자별 5시간/7일 사용량, 일시정지, 공급자 on/off, 세 가지 순위 모드(custom order/balanced/weekly reset), 관리 계정 추가와 확인 후 삭제, 대응하는 `shunt.toml` 풀 편집, 그리고 `goal` 도구와 `/delegate-cli`가 사용할 codex·opencode·agy 모델을 켜고 끄며 로컬 opencode 로그에서 각 OpenCode 무료 모델의 도달 가능·속도 제한 상태를 보여 주며, `r`로 헤드리스 에이전트가 OpenCode 무료 모델 순위를 다시 매기는 Models 대화상자(`M`) | 컴파일 시 opt-in — `cargo build --release --features tui`(**기본 비활성**), 그리고 write 자격 증명이 있는 `[server.admin]` | [가이드(영문)](docs/pool-tui.md) |
 
+`shunt tui --models-only`로 Models 대화상자만 열 수 있습니다. `tui` 빌드 기능이 필요하며, 계정 관리자 토큰 없이 현재 터미널을 사용합니다.
+
 CLI 클라이언트는 `shunt tui --commands-v1`로 계정 제어 기능을 사용할 수 있습니다. [JSON Lines 프로토콜(영문)](docs/pool-tui.md#account-commands-for-other-clients)을 참고하세요.
 
 Models 대화상자에서 `s`를 눌러 순위 에이전트의 플랫폼, 모델, 추론 노력 수준을 선택합니다. 방향키로 선택하고 Enter로 다음 단계로 이동합니다. 마지막 단계에서 Enter를 누르면 저장되며 Esc는 취소합니다. `opencode` 탭은 `platform · model · effort`를 표시합니다(`default`는 CLI 기본값). 모델은 카탈로그에서 가져오며 Codex는 모델별 지원 노력 수준을 표시합니다. Claude는 최신 `sonnet`, `opus`, `haiku` 별칭을 제공합니다. 선택은 `~/.shunt/models.json`에 `"ranker": {"platform": "codex", "model": "gpt-6-sol", "effort": "high"}`로 저장됩니다. 모델과 노력 수준은 생략할 수 있습니다. 기존 `"ranker": "claude"` 문자열은 이전 명령을 그대로 실행하며 순위 에이전트를 바꿀 때까지 문자열로 유지됩니다. Claude와 AGY는 `--model`, `--effort`를 전달하고 Codex는 `-m`, `-c 'model_reasoning_effort="high"'`를 전달합니다. OpenCode는 `-m`을 전달하지만 설치된 CLI에 노력 플래그가 없어 effort는 무시됩니다. AGY는 모델을 지정하지 않으면 기존 Antigravity 기본 모델과 `claude -p`를 계속 사용합니다. `chatgptweb`은 shunt가 브라우저 세션을 시작할 수 없어 거부됩니다.

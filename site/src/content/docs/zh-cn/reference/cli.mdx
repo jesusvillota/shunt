@@ -114,6 +114,8 @@ shunt tui --config /path/to/shunt.toml
 
 OpenCode 排名代理只返回一个从最佳模型开始的顺序：`{"order": ["opencode/<id>", ...]}`。提示包含当前模型 ID 和 `~/.shunt/opencode-rank-criteria.md` 的原文。此文件可使用任意纯文本。默认标准是在真实代码仓库中执行代理编码的能力：阅读代码、编辑文件、运行工具和测试、遵循指令。同时要求查找最新基准，尤其是代理编码基准。Shunt 删除未知 ID 和重复项，并按列表顺序在末尾补上缺失的当前 ID。对话框显示排名和 `ranked_at`。`shunt models opencode --json` 包含 `rank`；`opencode_rank` 仅保存 `ranked_at` 和 `order`。旧 `scores` 数据在加载时忽略，在下次保存时删除。JSON 无效、超时或缺少 `order` 数组时保留旧排名并显示错误。标准文件不存在时创建默认文本。只有与 TASK-004 或 TASK-006 默认内容逐字节相同的文件才会更新一次；已编辑的文件保持不变。
 
+运行 `shunt tui --models-only [--config PATH]` 可直接打开同一个对话框。它使用当前终端，无需轮询账户或提供管理员令牌。按 Esc 或 q 关闭。从其他终端应用启动时，先暂停该应用的终端界面，让 Shunt 继承标准输入和输出，并在 Shunt 退出后恢复界面。Shunt 会完成正在进行的模型更改后再退出。
+
 其他 CLI 客户端可以使用 `shunt tui --commands-v1`，通过 JSON Lines 控制账户和提供商。参见[协议和示例（英文）](https://github.com/jesusvillota/shunt/blob/main/docs/pool-tui.md#account-commands-for-other-clients)。
 
 ## `shunt check`

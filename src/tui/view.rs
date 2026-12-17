@@ -240,9 +240,18 @@ pub fn render(frame: &mut Frame, app: &mut App, now: u64) {
     } else if let Some(picker) = &app.unhide {
         render_unhide(frame, app, picker.at);
     } else if let Some(dialog) = &app.models {
-        models::render(frame, dialog);
+        models::render(frame, dialog, frame.area());
     } else if app.show_help {
         render_help(frame, frame.area());
+    }
+}
+
+pub(super) fn render_models_only(frame: &mut Frame, app: &App) {
+    if let Some(dialog) = &app.models {
+        let [body, footer] =
+            Layout::vertical([Constraint::Min(0), Constraint::Length(2)]).areas(frame.area());
+        models::render(frame, dialog, body);
+        render_footer(frame, app, footer);
     }
 }
 

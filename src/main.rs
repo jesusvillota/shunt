@@ -125,6 +125,9 @@ enum Command {
         /// Serve version 1 account commands as JSON lines on stdin and stdout.
         #[arg(long, conflicts_with = "token")]
         commands_v1: bool,
+        /// Open the Models dialog directly, without connecting to the account pool.
+        #[arg(long, conflicts_with_all = ["commands_v1", "url", "token", "header", "interval_ms"])]
+        models_only: bool,
         /// The config file the gateway runs; `shunt tui` edits it to save
         /// rankings and added accounts.
         #[arg(long)]
@@ -356,6 +359,7 @@ fn main() -> anyhow::Result<()> {
             header,
             interval_ms,
             commands_v1,
+            models_only,
             config,
         }) => top(
             url,
@@ -364,6 +368,7 @@ fn main() -> anyhow::Result<()> {
             interval_ms,
             config.or(cli.config),
             commands_v1,
+            models_only,
         ),
         Some(Command::Token) => runtime()?.block_on(token()),
         Some(Command::Init {
@@ -495,7 +500,11 @@ fn top(
     interval_ms: u64,
     config: Option<PathBuf>,
     commands_v1: bool,
+    models_only: bool,
 ) -> anyhow::Result<()> {
+    if models_only {
+        return shunt::tui::run_models(config);
+    }
     let options = shunt::tui::Options {
         url,
         token,
@@ -518,6 +527,7 @@ fn top(
     _interval_ms: u64,
     _config: Option<PathBuf>,
     _commands_v1: bool,
+    _models_only: bool,
 ) -> anyhow::Result<()> {
     anyhow::bail!("this build has no terminal monitor; rebuild with `cargo build --features tui`")
 }
@@ -1458,6 +1468,36 @@ mod tests {
                 print: false
             })
         ));
+    }
+
+    #[test]
+    fn models_only_accepts_config_and_rejects_pool_options() {
+        let cli = Cli::try_parse_from(["shunt", "tui", "--models-only", "--config", "test.toml"])
+            .unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(Command::Top { models_only: true, config: Some(path), .. })
+                if path == std::path::Path::new("test.toml")
+        ));
+        for args in [
+            &["--commands-v1"][..],
+            &["--url", "http://localhost"],
+            &["--token", "placeholder"],
+            &["--header", "test-header"],
+            &["--interval-ms", "500"],
+        ] {
+            assert_eq!(
+                Cli::try_parse_from(
+                    ["shunt", "tui", "--models-only"]
+                        .into_iter()
+                        .chain(args.iter().copied())
+                )
+                .err()
+                .unwrap()
+                .kind(),
+                clap::error::ErrorKind::ArgumentConflict
+            );
+        }
     }
 
     #[test]
