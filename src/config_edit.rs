@@ -1,6 +1,6 @@
-//! Format-preserving edits of `shunt.toml` for the monitor.
+//! Format-preserving edits of `shunt.toml` for the admin API and the monitor.
 //!
-//! The monitor changes two things in the file: which accounts a provider's pool
+//! They change two things in the file: which accounts a provider's pool
 //! contains, and each account's `priority` (the explicit 1/2/3 ranking). Both
 //! are existing config keys, so nothing here invents a new one — the gateway's
 //! own hot reload picks the edit up.
@@ -20,6 +20,7 @@ use toml_edit::{value, ArrayOfTables, DocumentMut, Item, Table, TableLike, Value
 use crate::config::{Config, ConfigFormat};
 
 /// The default selection priority; an account with no `priority` key sits here.
+#[cfg(feature = "tui")]
 pub const DEFAULT_PRIORITY: u32 = 100;
 
 /// The config file to edit: `--config`, or the first one the gateway's own
@@ -33,7 +34,7 @@ pub fn locate(explicit: Option<&Path>) -> anyhow::Result<PathBuf> {
         })?;
     if ConfigFormat::from_path(&path) != ConfigFormat::Toml {
         bail!(
-            "{} is not TOML; editing accounts and ranking from `shunt tui` supports shunt.toml only",
+            "{} is not TOML; editing accounts and ranking supports shunt.toml only",
             path.display()
         );
     }
@@ -79,7 +80,7 @@ fn provider_table<'a>(doc: &'a mut DocumentMut, provider: &str) -> anyhow::Resul
     match table {
         Some(table) => Ok(table),
         None if defined_by_upstreams => bail!(
-            "provider {provider:?} is defined through [[upstreams]], which `shunt tui` does not edit; \
+            "provider {provider:?} is defined through [[upstreams]], which shunt does not edit; \
              change that entry by hand"
         ),
         None => bail!(

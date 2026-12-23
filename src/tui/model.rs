@@ -7,7 +7,7 @@
 
 use std::cmp::Ordering;
 
-use super::config_edit::DEFAULT_PRIORITY;
+use crate::config_edit::DEFAULT_PRIORITY;
 
 pub use crate::pool::model::{AccountDto, PoolResponse, ProviderDto, QuotaBucketDto};
 

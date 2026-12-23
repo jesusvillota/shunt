@@ -2,6 +2,7 @@
 //! hand back an [`Effect`] for the runtime to perform, so every binding is
 //! testable without a terminal or a gateway.
 
+use crate::config_edit::DEFAULT_PRIORITY;
 use std::{
     collections::{HashMap, HashSet},
     time::{Duration, Instant},
@@ -18,7 +19,6 @@ use crate::models_prefs::ModelPrefs;
 
 use super::{
     add::{self, AddFlow, Target},
-    config_edit::DEFAULT_PRIORITY,
     model::{ProviderView, RankMode, Row, Snapshot},
     models::{ModelsDialog, Outcome},
     prefs::DisplayPrefs,

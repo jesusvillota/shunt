@@ -5468,3 +5468,65 @@ async fn patch_pool_rejects_unknown_provider() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn config_routes_edit_the_ranking_and_account_list() {
+    if !can_bind_loopback() {
+        return;
+    }
+    let tokens_env = format!("SHUNT_ADMIN_TOKENS_CONFIG_EDIT_{}", std::process::id());
+    let mut vars = common::env_lock().await;
+    vars.set(&tokens_env, "admin:secret");
+    let dir = unique_dir();
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("shunt.toml");
+    std::fs::write(
+        &path,
+        "[providers.codex]\n\
+         [[providers.codex.accounts]]\nname = \"alpha\"\ncredentials = \"/nonexistent/a\"\n\
+         [[providers.codex.accounts]]\nname = \"beta\"\ncredentials = \"/nonexistent/b\"\n",
+    )
+    .unwrap();
+    let mut config = admin_config(&tokens_env);
+    let accounts = &mut config.providers.get_mut("codex").unwrap().accounts;
+    let mut beta = accounts[0].clone();
+    accounts[0].name = "alpha".into();
+    beta.name = "beta".into();
+    accounts.push(beta);
+    let (gateway, state) = start_with_state(config).await;
+    state.admin_stores.config_path.set(path.clone()).unwrap();
+    let client = reqwest::Client::new();
+    let url = |tail: &str| format!("{}/admin/api/providers/codex/{tail}", gateway.base_url);
+    let send = |request: reqwest::RequestBuilder| request.header("x-shunt-admin-token", "secret");
+    let read = || std::fs::read_to_string(&path).unwrap();
+
+    let ranking = |order: &[&str]| serde_json::json!({ "order": order });
+    let partial = send(client.put(url("ranking")).json(&ranking(&["beta"])));
+    assert_eq!(partial.send().await.unwrap().status(), 400);
+
+    let set = send(
+        client
+            .put(url("ranking"))
+            .json(&ranking(&["beta", "alpha"])),
+    );
+    assert_eq!(set.send().await.unwrap().status(), 200);
+    assert!(read().contains("credentials = \"/nonexistent/a\"\npriority = 2"));
+    assert!(read().contains("credentials = \"/nonexistent/b\"\npriority = 1"));
+
+    let clear = send(client.delete(url("ranking")));
+    assert_eq!(clear.send().await.unwrap().status(), 200);
+    assert!(!read().contains("priority"));
+
+    let include = send(client.put(url("accounts/gamma")));
+    assert_eq!(include.send().await.unwrap().status(), 200);
+    assert!(read().contains("name = \"gamma\""));
+
+    let remove = send(client.delete(url("accounts/gamma")));
+    assert_eq!(remove.send().await.unwrap().status(), 200);
+    assert!(!read().contains("gamma"));
+
+    // An inline credential is not shunt's to delete.
+    let inline = send(client.delete(url("accounts/alpha")));
+    assert_eq!(inline.send().await.unwrap().status(), 409);
+    assert!(read().contains("alpha"));
+}

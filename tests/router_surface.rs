@@ -88,7 +88,7 @@ const BASE_PATHS: [(&str, &str); 7] = [
 /// method sets are unchanged by the move — the same handlers are registered at
 /// new paths — and `every_registered_method_set_matches_the_inventory` proves it
 /// against the live router rather than taking it on trust.
-const ADMIN_PATHS: [(&str, &str); 24] = [
+const ADMIN_PATHS: [(&str, &str); 26] = [
     ("/admin", "GET,HEAD"),
     // The same handler under the spelling a browser or proxy produces by
     // appending a slash. A `{*path}` segment cannot match the empty string, so
@@ -108,6 +108,11 @@ const ADMIN_PATHS: [(&str, &str); 24] = [
     ("/admin/api/pool/{provider}/accounts/{account_ref}", "PATCH"),
     ("/admin/api/status", "GET,HEAD"),
     ("/admin/api/routes", "GET,HEAD"),
+    ("/admin/api/providers/{provider}/ranking", "PUT,DELETE"),
+    (
+        "/admin/api/providers/{provider}/accounts/{name}",
+        "PUT,DELETE",
+    ),
     ("/admin/api/accounts/claude", "POST"),
     ("/admin/api/accounts/claude/{name}/complete", "POST"),
     ("/admin/api/accounts/claude/{name}/refresh", "POST"),
@@ -704,8 +709,8 @@ fn the_source_scan_finds_every_literal_registration() {
     // this scan reads source text, and `#[cfg(feature = "ui")]` does not
     // remove the `.route("…"` literals from it.
     assert_eq!(
-        found, 47,
-        "the literal-path scan found {found} registrations, not 47; either a route was added or \
+        found, 49,
+        "the literal-path scan found {found} registrations, not 49; either a route was added or \
          removed, or `.route(\"…\"` is no longer how they are spelled"
     );
 }
