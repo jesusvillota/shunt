@@ -50,6 +50,28 @@ shunt models codex --json
 
 `--json`은 `{"filter": true, "platforms": {"codex": {"models": [{"id": "gpt-6.1-sol", "active": true, "reason": "default"}], "error": null}}}` 형태로 출력합니다. 도구는 `filter`가 `true`인 동안에만 `"active": false` 모델을 숨깁니다. 목록을 읽지 못한 플랫폼에는 `error`가 있고 모델은 없습니다. 켜짐/꺼짐 상태는 `shunt tui`(`M` 키)가 편집하는 `~/.shunt/models.json`에 저장되며 `goal` 도구와 `/delegate-cli`만 사용합니다. 순위가 저장되어 있으면 `opencode` 모델에 `rank` 번호도 붙고, opencode 목록은 순위 순서로 출력됩니다.
 
+## `shunt admin`
+
+저장된 관리자 토큰(`SHUNT_ADMIN_TOKEN`, `SHUNT_ADMIN_TOKENS` 또는 `~/.shunt/admin-token`)으로 실행 중인 게이트웨이에 관리자 API 호출을 한 번 보냅니다. 스크립트가 토큰을 다루지 않아도 됩니다. 경로는 `/admin/api` 아래이며, `--body-stdin`은 stdin에서 읽은 JSON을 보냅니다.
+
+```bash
+shunt admin GET /session
+echo '{"order":["work","home"]}' | shunt admin PUT /providers/anthropic/ranking --body-stdin
+```
+
+## `shunt model-prefs`
+
+`shunt models`의 모델 켜기/끄기 목록을 읽고 바꾸며 JSON을 출력합니다. `show`는 ranker와 OpenCode 상태도 알려 줍니다. Codex 모델에 `set`을 쓰면 Codex 라우트 별칭도 함께 옮깁니다.
+
+```bash
+shunt model-prefs show
+shunt model-prefs filter on
+shunt model-prefs set codex gpt-6.1-sol off
+shunt model-prefs ranker-models codex
+shunt model-prefs ranker codex --model gpt-6-sol --effort high
+shunt model-prefs rerank
+```
+
 ## `shunt sync-routes`
 
 각 Codex 별칭을 `shunt models codex`에서 켜진 가장 최신 모델로 연결합니다. 별칭은 `provider = "codex"`와 `upstream_model`이 있는 `[[routes]]` 항목입니다(예: `codex-sol` → `gpt-6.1-sol`). `upstream_model`을 바꿀 때, 기존 GPT 버전과 계열이 표시된 해당 `[[models]]` 선택기 레이블의 버전도 갱신합니다. 주석은 유지되며 경로를 추가하거나 삭제하지 않습니다. 계열에 켜진 모델이 없을 때, 카탈로그가 별칭의 모델을 없애 더 오래된 모델만 남았을 때, 새 모델이 네이티브 `tool_search` 목록에 없을 때는 경고를 출력하고 해당 별칭을 그대로 둡니다. 모델 목록이 비어 있으면 아무것도 쓰지 않습니다.

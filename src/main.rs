@@ -50,7 +50,58 @@ enum LoginMode {
 }
 
 #[derive(Debug, Subcommand)]
+enum ModelPrefsCommand {
+    /// Models, on/off state, ranker and OpenCode status.
+    Show,
+    /// Turn the filter on or off.
+    Filter { state: OnOff },
+    /// Turn one model on or off.
+    Set {
+        platform: String,
+        id: String,
+        state: OnOff,
+    },
+    /// The models and effort levels a ranker platform offers.
+    RankerModels { platform: String },
+    /// Choose which agent ranks the OpenCode models.
+    Ranker {
+        platform: String,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long)]
+        effort: Option<String>,
+    },
+    /// Rank the OpenCode models now. Takes a while.
+    Rerank,
+}
+
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+enum OnOff {
+    On,
+    Off,
+}
+
+#[derive(Debug, Subcommand)]
 enum Command {
+    /// Make one admin API call to the running gateway, with the saved admin token. Prints the reply.
+    Admin {
+        /// GET, POST, PUT, PATCH or DELETE.
+        method: String,
+        /// Path under /admin/api, for example /session. Percent-encode each segment.
+        path: String,
+        /// Read a JSON request body from stdin.
+        #[arg(long)]
+        body_stdin: bool,
+        #[arg(long)]
+        config: Option<PathBuf>,
+    },
+    /// Read and change the model on/off list behind `shunt models`, as JSON.
+    ModelPrefs {
+        #[command(subcommand)]
+        action: ModelPrefsCommand,
+        #[arg(long, global = true)]
+        config: Option<PathBuf>,
+    },
     /// Import compatible credentials offline into a new private snapshot.
     Import {
         #[command(subcommand)]
@@ -297,6 +348,63 @@ fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
 
     match cli.command {
+        Some(Command::Admin {
+            method,
+            path,
+            body_stdin,
+            config,
+        }) => {
+            let body = body_stdin
+                .then(|| std::io::read_to_string(std::io::stdin()))
+                .transpose()
+                .context("reading the request body")?;
+            let config = config.or(cli.config);
+            let reply = runtime().and_then(|runtime| {
+                runtime.block_on(shunt::admin_call::run(
+                    &method,
+                    &path,
+                    body,
+                    config.as_deref(),
+                ))
+            })?;
+            std::io::stdout()
+                .write_all(reply.as_bytes())
+                .context("writing the reply")?;
+            Ok(())
+        }
+        Some(Command::ModelPrefs { action, config }) => {
+            use shunt::models_edit as edit;
+            let config = config.or(cli.config);
+            let config = config.as_deref();
+            let result = match action {
+                ModelPrefsCommand::Show => edit::show(config),
+                ModelPrefsCommand::Filter { state } => edit::set_filter(matches!(state, OnOff::On)),
+                ModelPrefsCommand::Set {
+                    platform,
+                    id,
+                    state,
+                } => edit::set_model(&platform, &id, matches!(state, OnOff::On), config),
+                ModelPrefsCommand::RankerModels { platform } => {
+                    edit::ranker_models(&platform, config)
+                }
+                ModelPrefsCommand::Ranker {
+                    platform,
+                    model,
+                    effort,
+                } => edit::set_ranker(&platform, model, effort),
+                ModelPrefsCommand::Rerank => edit::rerank(config),
+            };
+            match result {
+                Ok(value) => {
+                    writeln!(std::io::stdout(), "{value}").context("writing the reply")?;
+                    Ok(())
+                }
+                Err(error) => {
+                    eprintln!("Error: {}", error.replace(['\n', '\r'], " "));
+                    std::process::exit(1);
+                }
+            }
+        }
         Some(Command::Run { config }) => run(config.or(cli.config)),
         Some(Command::Check { config }) => check(config.or(cli.config)),
         Some(Command::Models {
