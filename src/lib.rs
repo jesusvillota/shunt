@@ -17,6 +17,7 @@ pub mod codex_endpoint;
 pub(crate) mod compression;
 pub(crate) mod concurrency;
 pub mod config;
+mod config_edit;
 pub mod count_tokens;
 pub mod dashboard;
 pub mod discovery;

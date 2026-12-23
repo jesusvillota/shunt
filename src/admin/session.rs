@@ -460,6 +460,11 @@ impl RateLimiter {
 
 /// Process-lifetime stores for the admin surface, created once in `build_router`.
 pub struct AdminStores {
+    /// The config file the gateway loaded, which the config-editing routes
+    /// rewrite. Unset when the gateway runs without one.
+    pub config_path: std::sync::OnceLock<std::path::PathBuf>,
+    /// Serializes those read-modify-write edits.
+    pub config_edit: tokio::sync::Mutex<()>,
     pub sessions: SessionStore,
     pub pending: PendingStore,
     pub oidc_states: OidcStateStore,
@@ -475,6 +480,8 @@ pub struct AdminStores {
 impl AdminStores {
     pub fn new() -> Self {
         Self {
+            config_path: Default::default(),
+            config_edit: Default::default(),
             sessions: SessionStore::new(),
             pending: PendingStore::new(),
             oidc_states: OidcStateStore::new(),

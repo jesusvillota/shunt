@@ -9,7 +9,7 @@ mod add;
 mod app;
 pub mod client;
 mod commands;
-mod config_edit;
+use crate::config_edit;
 pub use commands::run_commands_v1;
 pub mod model;
 mod models;

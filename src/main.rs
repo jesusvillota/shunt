@@ -973,6 +973,9 @@ async fn serve(config: Config, path: Option<PathBuf>) -> anyhow::Result<()> {
     let shutdown_timeout = std::time::Duration::from_secs(config.server.shutdown_timeout_seconds);
     let (router, shared, state) =
         server::build_router(config).context("failed to initialize gateway")?;
+    if let Some(path) = &path {
+        let _ = state.admin_stores.config_path.set(path.clone());
+    }
     // Reload triggers (SIGHUP and config-file watch) run as background tasks and
     // hot-swap the shared runtime state that the router reads per request.
     shunt::reload::spawn_reload_watchers(shared, path).await;

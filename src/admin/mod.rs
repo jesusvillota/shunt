@@ -25,6 +25,7 @@ pub mod session;
 
 mod antigravity;
 mod codex;
+mod config_file;
 mod html;
 mod oidc;
 mod plan;
@@ -39,7 +40,7 @@ use axum::{
     extract::{rejection::JsonRejection, Path, Query, State},
     http::{header, HeaderMap, HeaderName, StatusCode},
     response::{IntoResponse, Response},
-    routing::{delete, get, patch, post},
+    routing::{delete, get, patch, post, put},
     Form, Json, Router,
 };
 use serde::{Deserialize, Serialize};
@@ -52,7 +53,7 @@ use crate::{
         inbound::constant_time_eq,
         observation::{self, ObservedCredential, ObservedProvider},
     },
-    config::{AdminAccess, AdminCredential, AdminKeyring, AuthMode},
+    config::{AccountConfig, AdminAccess, AdminCredential, AdminKeyring, AuthMode, ProviderConfig},
     error::ShuntError,
     server::AppState,
 };
@@ -270,6 +271,14 @@ pub fn admin_router() -> Router<AppState> {
             patch(patch_pool_account),
         )
         .route("/admin/api/status", get(status))
+        .route(
+            "/admin/api/providers/{provider}/ranking",
+            put(config_file::set_ranking).delete(config_file::clear_ranking),
+        )
+        .route(
+            "/admin/api/providers/{provider}/accounts/{name}",
+            put(config_file::include_account).delete(config_file::remove_account),
+        )
         .route("/admin/api/routes", get(routes))
         .route("/admin/api/accounts/claude", post(add_account))
         .route(
@@ -1408,26 +1417,11 @@ struct PatchPoolAccountBody {
     paused: Option<bool>,
 }
 
-async fn patch_pool_account(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path((provider, account_ref)): Path<(String, String)>,
-    Json(body): Json<PatchPoolAccountBody>,
-) -> Response {
-    let state = state.refreshed();
-    let Some(authok) = authenticate(&state, &headers) else {
-        return unauthorized();
-    };
-    if let Some(response) = require_write(&authok) {
-        return response;
-    }
-    if let Some(response) = check_csrf(&authok.kind, &headers) {
-        return response;
-    }
-    // Look up the provider.
-    let Some(provider_cfg) = state.config.providers.get(&provider) else {
-        return not_found();
-    };
+/// The accounts in a provider's managed pool, or the response that refuses it.
+async fn managed_pool_accounts(
+    provider: &str,
+    provider_cfg: &ProviderConfig,
+) -> Result<Vec<AccountConfig>, Response> {
     // Resolve pool accounts for this provider.
     let resolved = match provider_cfg.auth {
         AuthMode::ClaudeOauth => {
@@ -1474,14 +1468,37 @@ async fn patch_pool_account(
             )
             .await
         }
-        _ => return bad_request("provider does not use a managed pool"),
+        _ => return Err(bad_request("provider does not use a managed pool")),
     };
-    let accounts = match resolved {
+    resolved.map_err(|error| {
+        tracing::error!(provider = %provider, %error, "admin: failed to resolve pool accounts");
+        internal("failed to read pool state")
+    })
+}
+
+async fn patch_pool_account(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((provider, account_ref)): Path<(String, String)>,
+    Json(body): Json<PatchPoolAccountBody>,
+) -> Response {
+    let state = state.refreshed();
+    let Some(authok) = authenticate(&state, &headers) else {
+        return unauthorized();
+    };
+    if let Some(response) = require_write(&authok) {
+        return response;
+    }
+    if let Some(response) = check_csrf(&authok.kind, &headers) {
+        return response;
+    }
+    // Look up the provider.
+    let Some(provider_cfg) = state.config.providers.get(&provider) else {
+        return not_found();
+    };
+    let accounts = match managed_pool_accounts(&provider, provider_cfg).await {
         Ok(accounts) => accounts,
-        Err(error) => {
-            tracing::error!(provider = %provider, %error, "admin: failed to resolve pool accounts for patch");
-            return internal("failed to read pool state");
-        }
+        Err(response) => return response,
     };
     let Some(account) = accounts
         .iter()
