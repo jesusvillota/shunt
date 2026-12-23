@@ -2899,15 +2899,15 @@ fn tool_reveal_grows_shim_tools_but_leaves_native_tools_stable() {
 #[test]
 fn astra_production_gate_maps_tool_search_and_keeps_prefix_stable() {
     // Codex catalog slug `gpt-6-astra` takes the native path through
-    // [`Config::native_tool_search`]; close gpt-6 names and gpt-5.2 stay on
+    // [`Config::native_tool_search`]; non-catalog gpt-6 names and gpt-5.2 stay on
     // the #43 shim. The native request/reveal fixture is the same shape as
     // [`tool_reveal_grows_shim_tools_but_leaves_native_tools_stable`].
     let _env = common::set_env_blocking(&[]);
     assert!(production_native_for("gpt-6-astra"));
     assert!(production_native_for("gpt-5.6-sol"));
     assert!(production_native_for("gpt-5.4"));
-    assert!(!production_native_for("gpt-6-pro"));
-    assert!(!production_native_for("gpt-6-astral"));
+    assert!(production_native_for("gpt-6-pro"));
+    assert!(!production_native_for("gpt-6-sol-preview"));
     assert!(!production_native_for("gpt-5.2-codex"));
 
     let tools = json!([
@@ -2960,9 +2960,9 @@ fn astra_production_gate_maps_tool_search_and_keeps_prefix_stable() {
     assert_eq!(output_item["tools"][0]["name"], "find_issue");
 
     let unsupported = translate_with_production_gate(
-        "gpt-6-pro",
+        "gpt-5.2",
         json!({
-            "model": "gpt-6-pro", "messages": pre_reveal_messages, "tools": tools
+            "model": "gpt-5.2", "messages": pre_reveal_messages, "tools": tools
         }),
     );
     assert_eq!(unsupported["tools"][0]["type"], "function");
