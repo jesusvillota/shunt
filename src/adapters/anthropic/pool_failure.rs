@@ -49,6 +49,7 @@ pub(super) async fn inspect_organization_block(
                 "/error",
                 "/error/type",
                 "/error/code",
+                "/error/details/error_code",
                 "/error/message",
                 "/type",
                 "/code",
