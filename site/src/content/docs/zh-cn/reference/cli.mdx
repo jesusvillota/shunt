@@ -50,6 +50,28 @@ shunt models codex --json
 
 `--json` 输出形如 `{"filter": true, "platforms": {"codex": {"models": [{"id": "gpt-6.1-sol", "active": true, "reason": "default"}], "error": null}}}`。仅当 `filter` 为 `true` 时，工具才会隐藏 `"active": false` 的模型。无法读取列表的平台带有 `error` 且没有模型。开关状态保存在 `~/.shunt/models.json`，由 `shunt tui`（按 `M`）编辑，只有 `goal` 工具和 `/delegate-cli` 使用。当存在排名时，`opencode` 模型还会带有 `rank` 编号，且 opencode 列表按排名顺序输出。
 
+## `shunt admin`
+
+使用已保存的管理员令牌(`SHUNT_ADMIN_TOKEN`、`SHUNT_ADMIN_TOKENS` 或 `~/.shunt/admin-token`)向运行中的网关发起一次管理 API 调用,脚本无需处理令牌。路径位于 `/admin/api` 之下;`--body-stdin` 发送从 stdin 读取的 JSON。
+
+```bash
+shunt admin GET /session
+echo '{"order":["work","home"]}' | shunt admin PUT /providers/anthropic/ranking --body-stdin
+```
+
+## `shunt model-prefs`
+
+读取和修改 `shunt models` 背后的模型开关列表,输出 JSON。`show` 还会报告 ranker 和 OpenCode 状态。对 Codex 模型执行 `set` 也会移动 Codex 路由别名。
+
+```bash
+shunt model-prefs show
+shunt model-prefs filter on
+shunt model-prefs set codex gpt-6.1-sol off
+shunt model-prefs ranker-models codex
+shunt model-prefs ranker codex --model gpt-6-sol --effort high
+shunt model-prefs rerank
+```
+
 ## `shunt sync-routes`
 
 把每个 Codex 别名指向 `shunt models codex` 中已开启的最新模型。别名是带有 `provider = "codex"` 和 `upstream_model` 的 `[[routes]]` 条目，例如 `codex-sol` → `gpt-6.1-sol`。更新 `upstream_model` 时，如果对应的 `[[models]]` 选择器标签标有旧的 GPT 版本和系列，该命令也会更新标签中的版本。它保留注释，不增删路由。当某个系列没有开启的模型、目录已删除别名对应的模型且只剩更旧的模型，或新模型不在原生 `tool_search` 列表中时，它会输出警告并保持该别名不变。模型列表为空时不写入任何内容。

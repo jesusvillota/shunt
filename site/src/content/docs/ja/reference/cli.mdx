@@ -50,6 +50,28 @@ shunt models codex --json
 
 `--json` は `{"filter": true, "platforms": {"codex": {"models": [{"id": "gpt-6.1-sol", "active": true, "reason": "default"}], "error": null}}}` の形で出力します。ツールは `filter` が `true` の間だけ `"active": false` のモデルを隠します。一覧を読めなかったプラットフォームには `error` があり、モデルはありません。ON/OFF の状態は `shunt tui`（`M` キー）が編集する `~/.shunt/models.json` に保存され、`goal` ツールと `/delegate-cli` だけが使います。ランキングが保存されているときは `opencode` のモデルに `rank` 番号も付き、opencode の一覧はランキング順に出力されます。
 
+## `shunt admin`
+
+保存済みの管理者トークン(`SHUNT_ADMIN_TOKEN`、`SHUNT_ADMIN_TOKENS` または `~/.shunt/admin-token`)を使い、稼働中のゲートウェイへ管理 API を 1 回呼び出します。スクリプトはトークンを扱う必要がありません。パスは `/admin/api` 配下で、`--body-stdin` は stdin から読んだ JSON を送ります。
+
+```bash
+shunt admin GET /session
+echo '{"order":["work","home"]}' | shunt admin PUT /providers/anthropic/ranking --body-stdin
+```
+
+## `shunt model-prefs`
+
+`shunt models` のモデルのオン/オフ一覧を読み書きし、JSON を出力します。`show` は ranker と OpenCode の状態も返します。Codex モデルへの `set` は Codex ルートのエイリアスも移します。
+
+```bash
+shunt model-prefs show
+shunt model-prefs filter on
+shunt model-prefs set codex gpt-6.1-sol off
+shunt model-prefs ranker-models codex
+shunt model-prefs ranker codex --model gpt-6-sol --effort high
+shunt model-prefs rerank
+```
+
 ## `shunt sync-routes`
 
 各 Codex エイリアスを、`shunt models codex` で ON になっている最新モデルに向けます。エイリアスとは、`provider = "codex"` と `upstream_model` を持つ `[[routes]]` エントリです（例: `codex-sol` → `gpt-6.1-sol`）。`upstream_model` を更新するとき、対応する `[[models]]` の選択ラベルに旧 GPT バージョンとファミリーが含まれていれば、そのバージョンも更新します。コメントは保持され、ルートの追加や削除は行いません。ファミリーに ON のモデルがない場合、カタログがエイリアスのモデルを削除して古いモデルしか残っていない場合、新しいモデルがネイティブ `tool_search` の一覧にない場合は、警告を出してそのエイリアスを変更しません。モデル一覧が空のときは何も書き込みません。

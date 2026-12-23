@@ -50,6 +50,28 @@ shunt models codex --json
 
 `--json` prints `{"filter": true, "platforms": {"codex": {"models": [{"id": "gpt-6.1-sol", "active": true, "reason": "default"}], "error": null}}}`. A tool hides the models with `"active": false` only while `filter` is `true`. A platform whose list cannot be read has an `error` and no models. The on/off state lives in `~/.shunt/models.json`, which `shunt tui` edits (press `M`); only the `goal` tool and `/delegate-cli` use it. An `opencode` model also carries a `rank` number when a ranking is stored, and the opencode list is printed in rank order.
 
+## `shunt admin`
+
+Make one admin API call to a running gateway with the saved admin token (`SHUNT_ADMIN_TOKEN`, `SHUNT_ADMIN_TOKENS` or `~/.shunt/admin-token`), so a script never handles the token. The path is under `/admin/api`; `--body-stdin` sends JSON read from stdin.
+
+```bash
+shunt admin GET /session
+echo '{"order":["work","home"]}' | shunt admin PUT /providers/anthropic/ranking --body-stdin
+```
+
+## `shunt model-prefs`
+
+Read and change the model on/off list behind `shunt models`, with JSON output. `show` also reports the ranker and the OpenCode status. `set` on a Codex model also moves the Codex route aliases.
+
+```bash
+shunt model-prefs show
+shunt model-prefs filter on
+shunt model-prefs set codex gpt-6.1-sol off
+shunt model-prefs ranker-models codex
+shunt model-prefs ranker codex --model gpt-6-sol --effort high
+shunt model-prefs rerank
+```
+
 ## `shunt sync-routes`
 
 Point each Codex alias at the newest model that `shunt models codex` has on. An alias is a `[[routes]]` entry with `provider = "codex"` and an `upstream_model`, for example `codex-sol` → `gpt-6.1-sol`. When the command updates `upstream_model`, it also updates the version in the matching `[[models]]` picker label if the label names the old GPT version and family. It keeps comments and adds or removes no route. It prints a warning, and leaves an alias alone, when no model of its family is on, when the catalog dropped the alias's model and only an older one is left, or when the new model is missing from the native `tool_search` list. It writes nothing when the model list is empty.

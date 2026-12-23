@@ -1,6 +1,7 @@
 pub mod accounts;
 pub mod adapters;
 pub mod admin;
+pub mod admin_call;
 mod atomic_file;
 pub mod auth;
 /// Benchmark-only entry points into crate-private paths (issue #554). Gated so
@@ -31,11 +32,11 @@ pub mod keepalive;
 pub mod metrics;
 pub mod model;
 pub mod models_catalog;
+pub mod models_edit;
 pub mod models_prefs;
 pub mod oauth_usage;
 pub(crate) mod observability;
 pub(crate) mod offload;
-#[cfg(feature = "tui")]
 pub mod opencode_status;
 pub mod pool;
 pub mod protocol;
