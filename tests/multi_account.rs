@@ -2530,9 +2530,15 @@ async fn organization_block_rotates_and_stays_excluded_after_healthy_marks() {
     Mock::given(method("POST"))
         .and(BearerToken("blocked-token".into()))
         .respond_with(ResponseTemplate::new(403).set_body_json(serde_json::json!({
-            "type": "error", "error": {"type": "permission_error", "message": "oauth_not_allowed_for_organization"}
+            "type": "error", "error": {
+                "type": "permission_error",
+                "message": "OAuth authentication is currently not allowed for this organization.",
+                "details": {"error_code": "oauth_not_allowed_for_organization"}
+            }
         })))
-        .expect(1).mount(&upstream).await;
+        .expect(1)
+        .mount(&upstream)
+        .await;
     Mock::given(method("POST"))
         .and(BearerToken("working-token".into()))
         .respond_with(
