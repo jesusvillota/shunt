@@ -37,6 +37,8 @@ shunt client clear goal-y
 
 `clear` 删除客户端的表，客户端重新使用全部账户。加上 `--provider <name>`（可重复）时只删除该提供商的固定。令牌保持注册。
 
+对 `shunt.toml` 的编辑（`shunt client`、`shunt admin`、`shunt tui`、`shunt sync-routes`）不会保存网关会拒绝加载的文件，而是报告原因并失败。如果文件本来就无法加载，提示信息会说明网关仍在使用旧配置。该检查读取执行编辑的进程的环境变量，因此 `${VAR}` 引用在该环境中也必须能够解析。
+
 `show` 输出固定内容以及 `tokens_file` 中是否有该客户端的令牌。`--json` 输出 `{"name", "accounts", "token_registered"}`。
 
 ## `shunt models`

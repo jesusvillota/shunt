@@ -446,8 +446,10 @@ fn sync_file(
     }
     let mut moved = verified.clone();
     if !dry_run && !verified.is_empty() {
-        let (text, applied) = apply_changes(&read()?, &verified)?;
+        let before = read()?;
+        let (text, applied) = apply_changes(&before, &verified)?;
         if !applied.is_empty() {
+            crate::config_edit::check_loadable(path, &before, &text)?;
             crate::atomic_file::write_private_atomic(path, text.as_bytes())
                 .with_context(|| format!("writing {}", path.display()))?;
         }

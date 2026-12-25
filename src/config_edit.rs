@@ -41,16 +41,57 @@ pub fn locate(explicit: Option<&Path>) -> anyhow::Result<PathBuf> {
     Ok(path)
 }
 
+/// Refuse to save `after` over `before` when the gateway would reject it on
+/// reload: it would keep running the older config and the edit would look
+/// undone. An unchanged `after` is judged too, so that a file which already
+/// fails to load is reported instead of answered with success.
+///
+/// Limit: this is the load step of a reload, judged with this process's
+/// environment. It does not build routers or resolve gateway login.
+pub(crate) fn check_loadable(path: &Path, before: &str, after: &str) -> anyhow::Result<()> {
+    let refusal = |text: &str| {
+        let config = match Config::load_text(path, text) {
+            Ok(config) => config,
+            // First line only: a parse error goes on to quote the file, which
+            // holds secrets.
+            Err(error) => {
+                return Some(
+                    error
+                        .to_string()
+                        .lines()
+                        .next()
+                        .unwrap_or_default()
+                        .to_string(),
+                )
+            }
+        };
+        crate::auth::antigravity::routed_antigravity_credential_error(&config)
+    };
+    let Some(reason) = refusal(after) else {
+        return Ok(());
+    };
+    match refusal(before) {
+        Some(current) => bail!(
+            "nothing saved: {} already fails to load, so the gateway runs an older config: {current}",
+            path.display()
+        ),
+        None => bail!("nothing saved: the gateway would reject the edited config: {reason}"),
+    }
+}
+
 /// Run `edit` over the file's text and write the result back atomically. A
 /// `None` from `edit` means nothing needed to change and the file is not
-/// touched. Returns whether the file changed.
+/// touched. Returns whether the file changed. A result the gateway would not
+/// load is an error and is not written (see [`check_loadable`]).
 pub fn apply(
     path: &Path,
     edit: impl FnOnce(&str) -> anyhow::Result<Option<String>>,
 ) -> anyhow::Result<bool> {
     let text =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    let Some(updated) = edit(&text)? else {
+    let updated = edit(&text)?;
+    check_loadable(path, &text, updated.as_deref().unwrap_or(&text))?;
+    let Some(updated) = updated else {
         return Ok(false);
     };
     crate::atomic_file::write_private_atomic(path, updated.as_bytes())
@@ -247,13 +288,18 @@ pub fn remove_account(text: &str, provider: &str, name: &str) -> anyhow::Result<
     Ok((updated != text).then_some(updated))
 }
 
+fn table_in<'a>(table: &'a mut dyn TableLike, key: &str) -> Option<&'a mut dyn TableLike> {
+    table.get_mut(key)?.as_table_like_mut()
+}
+
 /// Drop `name` from every `[server.auth.clients.<client>] accounts.<provider>`
 /// pin, so a deleted account does not leave a pin the gateway rejects (it fails
 /// the whole config reload and keeps the old one). Returns the edited text, the
 /// clients whose pin was narrowed, and the clients released from it.
 ///
 /// A client pinned to `name` alone cannot keep an empty pin (it is invalid), so
-/// its pin for this provider is removed and it may then use every account of
+/// its pin for this provider is removed, with its whole entry when that was the
+/// only pin (an entry without pins is invalid too). It may then use every account of
 /// the provider. The caller reports those clients so the widening is visible.
 /// Pins are matched by name, so this reads only the pin tables, not the
 /// account stores; it does not check pins that name other providers.
@@ -263,18 +309,19 @@ pub fn remove_from_client_pins(
     name: &str,
 ) -> anyhow::Result<(Option<String>, Vec<String>, Vec<String>)> {
     let mut doc = parse(text)?;
-    let Some(clients) = doc
-        .get_mut("server")
-        .and_then(|item| item.get_mut("auth"))
-        .and_then(|item| item.get_mut("clients"))
-        .and_then(Item::as_table_like_mut)
+    // Walk with `TableLike::get_mut`: `Item::get_mut` inserts the key it misses,
+    // which wrote `accounts = {}` into an entry that had none.
+    let Some(clients) = table_in(doc.as_table_mut(), "server")
+        .and_then(|server| table_in(server, "auth"))
+        .and_then(|auth| table_in(auth, "clients"))
     else {
         return Ok((None, Vec::new(), Vec::new()));
     };
     let (mut narrowed, mut released) = (Vec::new(), Vec::new());
     for (client, policy) in clients.iter_mut() {
         let Some(pins) = policy
-            .get_mut("accounts")
+            .as_table_like_mut()
+            .and_then(|policy| table_in(policy, "accounts"))
             .and_then(|accounts| accounts.get_mut(provider))
             .and_then(Item::as_array_mut)
         else {
@@ -293,15 +340,16 @@ pub fn remove_from_client_pins(
         }
     }
     for client in &released {
-        let Some(policy) = clients.get_mut(client).and_then(Item::as_table_like_mut) else {
-            continue;
-        };
-        let Some(accounts) = policy.get_mut("accounts").and_then(Item::as_table_like_mut) else {
+        let Some(accounts) = clients
+            .get_mut(client)
+            .and_then(Item::as_table_like_mut)
+            .and_then(|policy| table_in(policy, "accounts"))
+        else {
             continue;
         };
         accounts.remove(provider);
         if accounts.is_empty() {
-            policy.remove("accounts");
+            clients.remove(client);
         }
     }
     let updated = doc.to_string();
@@ -609,13 +657,54 @@ accounts.anthropic = ["a"]
         let out = out.unwrap();
         assert_eq!(narrowed, ["multi"]);
         assert_eq!(released, ["solo"]);
-        assert!(
-            !out.contains("[server.auth.clients.solo]\naccounts"),
-            "{out}"
-        );
-        assert!(out.contains("[server.auth.clients.solo]"), "{out}");
+        // An entry left without pins is refused by the gateway.
+        assert!(!out.contains("solo"), "{out}");
         assert!(out.contains("accounts.anthropic = [\"b\"]"), "{out}");
         assert!(out.contains("accounts.antigravity = [\"a\"]"), "{out}");
+    }
+
+    #[test]
+    fn entries_without_pins_are_not_given_an_empty_accounts_table() {
+        // `bare` has no pins at all; neither shape of a missing `[server.auth]`
+        // may gain keys either.
+        let text = "[server.auth.clients.bare]\n\n[server.auth.clients.solo]\naccounts.anthropic = [\"a\"]\n";
+        let (out, _, released) = remove_from_client_pins(text, "anthropic", "a").unwrap();
+        assert_eq!(released, ["solo"]);
+        assert_eq!(out.unwrap(), "[server.auth.clients.bare]\n");
+        for text in ["[server]\nbind = \"127.0.0.1:1\"\n", "[server.auth]\n"] {
+            assert_eq!(
+                remove_from_client_pins(text, "anthropic", "a").unwrap().0,
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn apply_never_saves_a_config_the_gateway_would_reject() {
+        let dir = std::env::temp_dir().join(format!("shunt-edit-refuse-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("shunt.toml");
+        let good = "[server]\nbind = \"127.0.0.1:3001\"\n";
+        let bad = "[server]\nbind = \"nonsense\"\n";
+
+        std::fs::write(&path, good).unwrap();
+        let error = apply(&path, |_| Ok(Some(bad.to_string()))).unwrap_err();
+        assert!(
+            error.to_string().contains("would reject"),
+            "unexpected: {error}"
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), good);
+
+        // A file that already fails to load is reported even by a no-op.
+        std::fs::write(&path, bad).unwrap();
+        let error = apply(&path, |_| Ok(None)).unwrap_err();
+        assert!(
+            error.to_string().contains("runs an older config"),
+            "unexpected: {error}"
+        );
+        // And an edit that repairs it is saved.
+        assert!(apply(&path, |_| Ok(Some(good.to_string()))).unwrap());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

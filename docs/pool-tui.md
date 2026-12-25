@@ -311,8 +311,9 @@ the same step, because a pin naming an account that no longer exists makes the
 gateway reject the whole config on reload and keep running the old one. The
 deleted name is removed from every pin list that has other accounts. A client
 pinned to the deleted account **alone** cannot keep an empty pin (it is invalid),
-so its pin for that provider is removed and it may use every account of the
-provider. The status line names both groups of clients, and says that the second
+so its pin for that provider is removed (with the whole
+`[server.auth.clients.<name>]` entry when it was the only pin) and it may use every
+account of the provider. The status line names both groups of clients, and says that the second
 group now uses every account. To keep such a client on one account, re-pin it
 (`shunt client`) after the delete.
 Pins are matched by name and only for the provider the account was deleted from.
@@ -334,6 +335,12 @@ there is no need to delete and re-add it. Pins match by name, so signing in with
 different subscription under the same name moves the pins to that subscription.
 
 ## Config edits: what is and is not touched
+
+No edit saves a file the gateway would refuse to load (`shunt tui`, the admin API,
+`shunt client` and `shunt sync-routes` alike). The edit fails with the reason. If
+the file already fails to load, the message says that the gateway is running an
+older config; fix the file, then retry. The check reads the editing process's
+environment, so `${VAR}` references must resolve there too.
 
 Edits are made with a format-preserving TOML editor — comments and layout stay. Only
 `[providers.<name>]` tables are edited; a provider defined through `[[upstreams]]` is

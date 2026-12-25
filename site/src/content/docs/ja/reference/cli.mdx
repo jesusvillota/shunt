@@ -37,6 +37,8 @@ shunt client clear goal-y
 
 `clear` はクライアントのテーブルを削除し、クライアントは再び全アカウントを使います。`--provider <name>`（繰り返し指定可）を付けると、そのプロバイダーの固定だけを削除します。トークンは登録されたままです。
 
+`shunt.toml` の編集（`shunt client`、`shunt admin`、`shunt tui`、`shunt sync-routes`）は、ゲートウェイが読み込みを拒否するファイルを保存せず、理由を示して失敗します。ファイルがすでに読み込めない場合は、ゲートウェイが古い設定で動作していることを伝えます。この検査は編集するプロセスの環境を参照するため、`${VAR}` 参照はそこでも解決できる必要があります。
+
 `show` は固定内容と、`tokens_file` にそのクライアントのトークンがあるかどうかを表示します。`--json` は `{"name", "accounts", "token_registered"}` を出力します。
 
 ## `shunt models`

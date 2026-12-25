@@ -139,7 +139,7 @@ async fn clearing_ranks_disables_weekly_reset_and_reports_partial_failure() {
         let config = temp_config();
         std::fs::write(
             &config,
-            "[providers.claude]\naccounts = [{name = 'a', priority = 1}, {name = 'b', priority = 2}]\n",
+            "[providers.claude]\nkind = 'anthropic'\nbase_url = 'https://api.anthropic.com'\nauth = 'claude_oauth'\naccounts = [{name = 'a', priority = 1}, {name = 'b', priority = 2}]\n",
         )
         .unwrap();
         let (ctx, mut rx) = context(&server, Some(config.clone()));
