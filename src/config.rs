@@ -3687,6 +3687,16 @@ fn normalize_service_tier_value(value: &str) -> Option<&'static str> {
 
 impl Config {
     pub fn load(path: Option<&Path>) -> Result<Self, ConfigError> {
+        Self::load_with(path, None)
+    }
+
+    /// [`Self::load`] over `text` in place of the content of `path`, to judge an
+    /// edit before it is saved.
+    pub(crate) fn load_text(path: &Path, text: &str) -> Result<Self, ConfigError> {
+        Self::load_with(Some(path), Some(text))
+    }
+
+    fn load_with(path: Option<&Path>, text: Option<&str>) -> Result<Self, ConfigError> {
         let path = match path {
             Some(path) => Some(path.to_path_buf()),
             None => Self::find_config_file(),
@@ -3716,16 +3726,21 @@ impl Config {
             // yields an empty provider for a missing file — a typo'd --config
             // or a file deleted after discovery must error, not fall back to
             // defaults while the boot log claims the file was loaded.
-            let raw = std::fs::read_to_string(path).map_err(|error| {
-                if error.kind() == std::io::ErrorKind::NotFound {
-                    ConfigError::MissingConfigFile(path.clone())
-                } else {
-                    ConfigError::ReadConfigFile {
-                        path: path.clone(),
-                        message: error.to_string(),
+            let raw = text
+                .map_or_else(
+                    || std::fs::read_to_string(path),
+                    |text| Ok(text.to_string()),
+                )
+                .map_err(|error| {
+                    if error.kind() == std::io::ErrorKind::NotFound {
+                        ConfigError::MissingConfigFile(path.clone())
+                    } else {
+                        ConfigError::ReadConfigFile {
+                            path: path.clone(),
+                            message: error.to_string(),
+                        }
                     }
-                }
-            })?;
+                })?;
             // Resolve `${VAR}`/`${file:...}` references in every string value
             // of the file tree before it ever reaches figment. This is the
             // file layer only — `SHUNT_*` env overrides below are never

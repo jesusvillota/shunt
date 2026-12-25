@@ -227,6 +227,7 @@ fn save(path: &Path, before: &str, document: &DocumentMut) -> anyhow::Result<Str
     if after == before {
         return Ok(format!("{} is unchanged\n", path.display()));
     }
+    crate::config_edit::check_loadable(path, before, &after)?;
     crate::atomic_file::write_atomic_keeping_mode(path, after.as_bytes())
         .map_err(|error| anyhow!("cannot write {}: {error}", path.display()))?;
     Ok(format!("saved {}\n", path.display()))
@@ -268,6 +269,7 @@ pub fn set(
         Some(token) => token_file_update(auth, name, token)?,
         None => None,
     };
+    crate::config_edit::check_loadable(&path, &before, &document.to_string())?;
 
     if let Some((tokens, contents)) = token_update {
         crate::atomic_file::write_private_atomic(&tokens, contents.as_bytes())

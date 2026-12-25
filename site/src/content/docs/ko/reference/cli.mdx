@@ -37,6 +37,8 @@ shunt client clear goal-y
 
 `clear`는 클라이언트의 테이블을 삭제하여 다시 모든 계정을 쓰게 합니다. `--provider <name>`(반복 가능)을 주면 그 공급자의 고정만 삭제합니다. 토큰은 등록된 채로 남습니다.
 
+`shunt.toml`을 편집하는 명령(`shunt client`, `shunt admin`, `shunt tui`, `shunt sync-routes`)은 게이트웨이가 로드를 거부할 파일을 저장하지 않으며, 이유를 알리고 실패합니다. 파일이 이미 로드되지 않는 상태라면 게이트웨이가 이전 설정으로 실행 중이라고 알립니다. 이 검사는 편집하는 프로세스의 환경을 읽으므로 `${VAR}` 참조는 그 환경에서도 해석되어야 합니다.
+
 `show`는 고정 내용과 `tokens_file`에 해당 클라이언트의 토큰이 있는지를 출력합니다. `--json`은 `{"name", "accounts", "token_registered"}`를 출력합니다.
 
 ## `shunt models`

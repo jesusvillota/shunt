@@ -49,7 +49,13 @@ pub(super) async fn set_ranking(
     }
     let ranks: Vec<(String, u32)> = order.iter().cloned().zip(1..).collect();
     let target = provider.clone();
+    let config_path = state.admin_stores.config_path.get().cloned();
     let result = edit(&state, move |text| {
+        // `order` was checked against the running config. If the file no longer
+        // loads, that list is stale and could put a deleted account back.
+        if let Some(path) = &config_path {
+            config_edit::check_loadable(path, text, text)?;
+        }
         let changed = config_edit::set_priorities(text, &target, &ranks, &order)?;
         Ok((changed, ()))
     })

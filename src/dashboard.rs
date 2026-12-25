@@ -88,6 +88,7 @@ pub fn setup(explicit_config: Option<&Path>) -> anyhow::Result<SetupOutcome> {
     // or key order in the rest of the file.
     let ensured = ensure_blocks(&existing, &token_file, &config_path);
     if ensured.text != existing {
+        crate::config_edit::check_loadable(&config_path, &existing, &ensured.text)?;
         crate::atomic_file::write_private_atomic(&config_path, ensured.text.as_bytes())
             .with_context(|| format!("writing {}", config_path.display()))?;
     }

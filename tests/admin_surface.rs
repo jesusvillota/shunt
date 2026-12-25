@@ -5529,4 +5529,20 @@ async fn config_routes_edit_the_ranking_and_account_list() {
     let inline = send(client.delete(url("accounts/alpha")));
     assert_eq!(inline.send().await.unwrap().status(), 409);
     assert!(read().contains("alpha"));
+
+    // A file the gateway rejects leaves it on the older config: a ranking says
+    // so, and writes nothing from that stale account list.
+    let broken = read() + "[server]\nbind = \"nonsense\"\n";
+    std::fs::write(&path, &broken).unwrap();
+    let stale = send(
+        client
+            .put(url("ranking"))
+            .json(&ranking(&["beta", "alpha"])),
+    );
+    let stale = stale.send().await.unwrap();
+    assert_eq!(stale.status(), 409);
+    let body = stale.text().await.unwrap();
+    assert!(body.contains("runs an older config"), "{body}");
+    assert!(body.contains("server.bind"), "{body}");
+    assert_eq!(read(), broken);
 }

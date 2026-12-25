@@ -37,6 +37,8 @@ shunt client clear goal-y
 
 `clear` removes the client's table, so the client uses every account again. With `--provider <name>` (repeatable) it removes only that provider's pin. The token stays registered.
 
+No edit of `shunt.toml` (`shunt client`, `shunt admin`, `shunt tui`, `shunt sync-routes`) saves a file the gateway would refuse to load; it fails with the reason. If the file already fails to load, the message says that the gateway is running an older config. The check reads the editing process's environment, so `${VAR}` references must resolve there too.
+
 `show` prints the pins and whether `tokens_file` holds a token for the client. `--json` prints `{"name", "accounts", "token_registered"}`.
 
 ## `shunt models`
