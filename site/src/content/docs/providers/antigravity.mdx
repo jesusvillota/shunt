@@ -234,8 +234,10 @@ Two limits are worth knowing before you route production traffic:
 
 - **Images must be inline.** A base64 `image` block becomes Gemini `inlineData`. A **URL image
   source is rejected with a `400`** (`URL image sources are not supported by the Gemini adapter`).
-- **Tool results cannot carry rich media.** A `tool_result` whose content includes `image` or
-  `document` blocks is rejected.
+- **PDFs are the only document type sent to the model.** A base64 PDF `document` block, at the
+  top level or inside a `tool_result`, becomes Gemini `inlineData`, and a text document becomes
+  text. Any other document source (URL, file id, other media type) is replaced by a short
+  `[document omitted: …]` note, so it does not fail every later turn.
 
 ## Account pools and failover
 

@@ -202,7 +202,9 @@ schema 未声明类型的数组,除非元素通过 `enum` 或 `properties` 暗�
 
 - **图像必须是内联的。** base64 的 `image` 块会变成 Gemini 的 `inlineData`。而 **URL 图像
   源会被以 `400` 拒绝**(`URL image sources are not supported by the Gemini adapter`)。
-- **工具结果不能携带富媒体。** 内容中包含 `image` 或 `document` 块的 `tool_result` 会被拒绝。
+- **发送给模型的文档类型只有 PDF。** 顶层或 `tool_result` 中的 base64 PDF `document` 块会转为
+  Gemini `inlineData`，文本文档会转为文本。其他文档来源（URL、文件 id、其他媒体类型）会替换为简短的
+  `[document omitted: …]` 说明，因此不会让之后的每一轮都失败。
 
 ## 账号池与故障转移
 

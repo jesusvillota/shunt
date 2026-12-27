@@ -198,7 +198,7 @@ fn translate_messages(request: &Value, model: &str) -> Result<Vec<Value>, Adapte
                 let Some((_, name)) = expected.iter().find(|(id, _)| id == tool_use_id) else {
                     return Err(unknown_tool_result(tool_use_id));
                 };
-                let (output, images) = extract_tool_result_content(block)?;
+                let (output, media) = extract_tool_result_content(block)?;
                 let mut response = Map::new();
                 response.insert("output".to_string(), output);
                 if block.get("is_error").and_then(Value::as_bool) == Some(true) {
@@ -214,7 +214,7 @@ fn translate_messages(request: &Value, model: &str) -> Result<Vec<Value>, Adapte
                     function_response["functionResponse"]["id"] = json!(tool_use_id);
                 }
                 if matched
-                    .insert(tool_use_id.to_string(), (function_response, images))
+                    .insert(tool_use_id.to_string(), (function_response, media))
                     .is_some()
                 {
                     return Err(bad_request(format!(
@@ -228,16 +228,16 @@ fn translate_messages(request: &Value, model: &str) -> Result<Vec<Value>, Adapte
                 ));
             }
             // Every `functionResponse` must sit together right after the
-            // calls; the images they carried follow as plain user parts.
-            let (mut responses, mut images) = (Vec::new(), Vec::new());
+            // calls; the images and PDFs they carried follow as user parts.
+            let (mut responses, mut media) = (Vec::new(), Vec::new());
             for (id, _) in expected {
                 let (response, found) = matched
                     .remove(id)
                     .expect("complete identity mapping was validated");
                 responses.push(response);
-                images.extend(found);
+                media.extend(found);
             }
-            responses.extend(images);
+            responses.extend(media);
             Some(responses)
         } else {
             None
@@ -262,6 +262,7 @@ fn translate_messages(request: &Value, model: &str) -> Result<Vec<Value>, Adapte
                                 }
                             }
                             "image" => parts.push(image_part(block)?),
+                            "document" => parts.extend(document_parts(block)?),
                             "tool_use" => {
                                 if role != "model" {
                                     return Err(bad_request(
@@ -451,10 +452,60 @@ fn image_part(block: &Value) -> Result<Value, AdapterError> {
     }
 }
 
-/// Returns the text output plus any images; `functionResponse` carries only
-/// text, so the caller sends the images as `inlineData` parts after it.
+/// Translate an Anthropic `document` block into `text` and `inlineData` parts.
+///
+/// Only PDFs go inline: they are the one document type Claude Code produces and
+/// Gemini reads natively. Anything else becomes a text note rather than a 400,
+/// because the block stays in the history and would fail every later turn.
+fn document_parts(block: &Value) -> Result<Vec<Value>, AdapterError> {
+    let source = block
+        .get("source")
+        .ok_or_else(|| bad_request("document block is missing source"))?;
+    let source_type = source.get("type").and_then(Value::as_str).unwrap_or("");
+    let data = source
+        .get("data")
+        .and_then(Value::as_str)
+        .filter(|data| !data.is_empty());
+    let media_type = source.get("media_type").and_then(Value::as_str);
+    match (source_type, data) {
+        ("base64", Some(data)) if media_type.unwrap_or("application/pdf") == "application/pdf" => {
+            Ok(vec![json!({
+                "inlineData": { "mimeType": "application/pdf", "data": data }
+            })])
+        }
+        ("text", Some(data)) => Ok(vec![json!({ "text": data })]),
+        ("content", _) => match source.get("content") {
+            Some(Value::String(text)) => Ok(vec![json!({ "text": text })]),
+            Some(Value::Array(blocks)) => {
+                let mut parts = Vec::new();
+                for inner in blocks {
+                    match inner.get("type").and_then(Value::as_str) {
+                        Some("text") => {
+                            if let Some(text) = inner.get("text").and_then(Value::as_str) {
+                                parts.push(json!({ "text": text }));
+                            }
+                        }
+                        Some("image") => parts.push(image_part(inner)?),
+                        _ => {}
+                    }
+                }
+                Ok(parts)
+            }
+            _ => Ok(vec![omitted_document(source_type, media_type)]),
+        },
+        _ => Ok(vec![omitted_document(source_type, media_type)]),
+    }
+}
+
+fn omitted_document(source_type: &str, media_type: Option<&str>) -> Value {
+    let kind = media_type.unwrap_or(source_type);
+    json!({ "text": format!("[document omitted: Gemini cannot read this {kind} source]") })
+}
+
+/// Returns the text output plus any images and PDFs; `functionResponse` carries
+/// only text, so the caller sends those as `inlineData` parts after it.
 fn extract_tool_result_content(block: &Value) -> Result<(Value, Vec<Value>), AdapterError> {
-    let mut images = Vec::new();
+    let mut media = Vec::new();
     let output = if let Some(content) = block.get("content") {
         match content {
             Value::String(text) => json!(text),
@@ -464,14 +515,17 @@ fn extract_tool_result_content(block: &Value) -> Result<(Value, Vec<Value>), Ada
                     match block.get("type").and_then(Value::as_str) {
                         Some("text") => {
                             if let Some(text) = block.get("text").and_then(Value::as_str) {
-                                text_parts.push(text);
+                                text_parts.push(text.to_string());
                             }
                         }
-                        Some("image") => images.push(image_part(block)?),
+                        Some("image") => media.push(image_part(block)?),
                         Some("document") => {
-                            return Err(bad_request(
-                                "document tool results are not supported by the Gemini adapter",
-                            ));
+                            for part in document_parts(block)? {
+                                match part.get("text").and_then(Value::as_str) {
+                                    Some(text) => text_parts.push(text.to_string()),
+                                    None => media.push(part),
+                                }
+                            }
                         }
                         _ => {}
                     }
@@ -483,7 +537,7 @@ fn extract_tool_result_content(block: &Value) -> Result<(Value, Vec<Value>), Ada
     } else {
         json!("")
     };
-    Ok((output, images))
+    Ok((output, media))
 }
 
 fn translate_generation_config(request: &Value) -> Map<String, Value> {

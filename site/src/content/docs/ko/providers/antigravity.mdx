@@ -224,8 +224,10 @@ Antigravity는 Claude 모델도 제공하지만, shunt는 아직 그 모델들�
 
 - **이미지는 인라인이어야 합니다.** base64 `image` 블록은 Gemini `inlineData`가 됩니다. **URL 이미지
   소스는 `400`으로 거부됩니다**(`URL image sources are not supported by the Gemini adapter`).
-- **도구 결과는 리치 미디어를 담을 수 없습니다.** 내용에 `image`나 `document` 블록이 포함된
-  `tool_result`는 거부됩니다.
+- **모델에 전달되는 문서 형식은 PDF뿐입니다.** 최상위 또는 `tool_result` 안의 base64 PDF
+  `document` 블록은 Gemini `inlineData`가 되고, 텍스트 문서는 텍스트가 됩니다. 그 밖의 문서 소스
+  (URL, 파일 id, 다른 미디어 타입)는 짧은 `[document omitted: …]` 안내로 대체되므로 이후 턴이 계속
+  실패하지 않습니다.
 
 ## 계정 풀과 페일오버
 

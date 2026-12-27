@@ -738,22 +738,62 @@ fn image_tool_results_follow_function_responses_as_inline_data() {
 }
 
 #[test]
-fn rejects_document_tool_results() {
+fn pdf_tool_results_follow_function_responses_as_inline_data() {
     let input = json!({
         "messages": [
             {"role": "assistant", "content": [{
-                "type": "tool_use", "id": "toolu_1", "name": "inspect", "input": {}
+                "type": "tool_use", "id": "toolu_1", "name": "Read", "input": {}
             }]},
             {"role": "user", "content": [{
-                "type": "tool_result", "tool_use_id": "toolu_1", "content": [{
-                    "type": "document", "source": {"type": "base64", "data": "AA=="}
-                }]
+                "type": "tool_result", "tool_use_id": "toolu_1", "content": [
+                    {"type": "text", "text": "PDF file read"},
+                    {"type": "document", "source": {
+                        "type": "base64", "media_type": "application/pdf", "data": "AA=="
+                    }}
+                ]
             }]}
         ]
     });
 
-    let error = translate_request(&input).unwrap_err();
-    assert!(error.message.contains("document tool results"));
+    let parts = translate_request(&input).unwrap()["contents"][1]["parts"].clone();
+    assert_eq!(
+        parts[0]["functionResponse"]["response"]["output"],
+        "PDF file read"
+    );
+    assert_eq!(
+        parts[1],
+        json!({"inlineData": {"mimeType": "application/pdf", "data": "AA=="}})
+    );
+}
+
+#[test]
+fn top_level_documents_are_translated_and_unreadable_ones_become_notes() {
+    let input = json!({
+        "messages": [{"role": "user", "content": [
+            {"type": "document", "source": {"type": "base64", "data": "AA=="}},
+            {"type": "document", "source": {
+                "type": "text", "media_type": "text/plain", "data": "plain"
+            }},
+            {"type": "document", "source": {"type": "content", "content": [
+                {"type": "text", "text": "chunk"}
+            ]}},
+            {"type": "document", "source": {"type": "url", "url": "https://example.com/a.pdf"}},
+            {"type": "document", "source": {
+                "type": "base64", "media_type": "application/zip", "data": "AA=="
+            }}
+        ]}]
+    });
+
+    assert_eq!(
+        translate_request(&input).unwrap()["contents"][0]["parts"],
+        json!([
+            {"inlineData": {"mimeType": "application/pdf", "data": "AA=="}},
+            {"text": "plain"},
+            {"text": "chunk"},
+            {"text": "[document omitted: Gemini cannot read this url source]"},
+            {"text": "[document omitted: Gemini cannot read this application/zip source]"}
+        ])
+    );
 }
 
 #[test]

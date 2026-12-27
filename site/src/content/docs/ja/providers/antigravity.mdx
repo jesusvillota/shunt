@@ -229,8 +229,10 @@ Code Assist リクエストは、これらをいずれも送りません。
 
 - **画像はインラインである必要があります。** base64 の `image` ブロックは Gemini の `inlineData` になります。
   **URL の画像ソースは `400` で拒否されます**（`URL image sources are not supported by the Gemini adapter`）。
-- **ツール結果はリッチメディアを運べません。** `image` や `document` ブロックを含む内容の `tool_result` は
-  拒否されます。
+- **モデルに送られる文書形式は PDF だけです。** トップレベルまたは `tool_result` 内の base64 PDF の
+  `document` ブロックは Gemini の `inlineData` になり、テキスト文書はテキストになります。その他の
+  文書ソース（URL、ファイル id、別のメディアタイプ）は短い `[document omitted: …]` という注記に
+  置き換わるため、以降のターンが失敗し続けることはありません。
 
 ## アカウントプールとフェイルオーバー
 
