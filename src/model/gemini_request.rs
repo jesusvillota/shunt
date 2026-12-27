@@ -8,7 +8,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use crate::adapters::AdapterError;
 
 const MAX_SCHEMA_DEPTH: usize = 64;
-const GEMINI_3_MODEL_PREFIX: &str = "gemini-3";
+/// Model families that reject a `functionCall` carrying no `thoughtSignature`.
+const SIGNATURE_MODEL_PREFIXES: [&str; 2] = ["gemini-3", "gemini-4"];
 /// Claude on Antigravity (Vertex) maps `functionCall`/`functionResponse` to
 /// `tool_use`/`tool_result` and rejects them without an `id`.
 const CLAUDE_MODEL_PREFIX: &str = "claude";
@@ -296,10 +297,12 @@ fn translate_messages(request: &Value, model: &str) -> Result<Vec<Value>, Adapte
                                 }
                                 // A call this gateway did not produce (another
                                 // provider's history after a failover, or an older
-                                // shunt) carries no signature; Gemini 3 accepts the
+                                // shunt) carries no signature; Gemini 3 and 4 accept the
                                 // documented placeholder on the first call instead.
                                 let signature = decode_tool_use_signature(id)?.or_else(|| {
-                                    (model.starts_with(GEMINI_3_MODEL_PREFIX)
+                                    (SIGNATURE_MODEL_PREFIXES
+                                        .iter()
+                                        .any(|prefix| model.starts_with(prefix))
                                         && function_call_index == 0)
                                         .then(|| GEMINI_THOUGHT_SIGNATURE_PLACEHOLDER.to_string())
                                 });
