@@ -245,17 +245,27 @@ async fn forward(
             .await
             {
                 Ok(credential) => credential,
-                Err(error) => {
+                Err(failure) => {
                     state.accounts.cooldown(
                         &route.provider,
                         account,
                         std::time::Duration::from_secs(5 * 60),
                         "auth",
                     );
+                    // Once the access token expires, a dead grant is rejected
+                    // here and never reaches the 401 refresh path below.
+                    if failure.terminal {
+                        state.accounts.mark_needs_relogin(
+                            &route.provider,
+                            account,
+                            crate::accounts::ReloginCause::RefreshGrant,
+                        );
+                    }
                     tracing::warn!(
                         provider = %route.provider,
                         account = %account.name,
-                        error = %error.message,
+                        error = %failure.error.message,
+                        terminal = failure.terminal,
                         "failed to resolve Antigravity OAuth account"
                     );
                     continue;

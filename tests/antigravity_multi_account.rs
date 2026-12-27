@@ -440,6 +440,76 @@ async fn refresh_retry_dead_refresh_token_marks_needs_relogin_and_rotates() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The common path for a dead grant: the stored access token has already
+/// expired, so the refresh is rejected while resolving the account, before any
+/// upstream request. Only `invalid_grant` marks it; a token-endpoint outage
+/// cools the account down and nothing more.
+#[tokio::test]
+async fn expired_token_refresh_marks_needs_relogin_only_on_invalid_grant() {
+    if !can_bind_loopback() {
+        return;
+    }
+
+    for (status, error, dead) in [
+        (400, "invalid_grant", true),
+        (503, "temporarily_unavailable", false),
+    ] {
+        let auth = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/token"))
+            .respond_with(ResponseTemplate::new(status).set_body_json(json!({"error": error})))
+            .mount(&auth)
+            .await;
+        let backend = MockServer::start().await;
+        mount_backend(&backend, "unused-token").await;
+
+        let dir = fresh_dir("dead-at-resolution");
+        let accounts_dir = dir.join("accounts");
+        std::fs::create_dir_all(&accounts_dir).unwrap();
+        std::fs::write(
+            accounts_dir.join("a.json"),
+            serde_json::to_vec(&json!({
+                "access_token": "token-a",
+                "refresh_token": "refresh-a",
+                "expiry_date": 0,
+                "project_id": "proj-a",
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        write_account(&accounts_dir, "b", "token-b", "proj-b");
+
+        let mut vars = common::env_lock().await;
+        vars.set("SHUNT_ANTIGRAVITY_ACCOUNTS_DIR", &accounts_dir);
+        vars.set("SHUNT_ANTIGRAVITY_AUTH_FILE", dir.join("no-singleton.json"));
+        vars.set(
+            "SHUNT_ANTIGRAVITY_TOKEN_URL",
+            format!("{}/token", auth.uri()),
+        );
+
+        let (addr, gateway, state) = serve_with_state(config_with_base(&dir, &backend.uri())).await;
+        let response = post_message(addr).await;
+        assert_eq!(response.status(), 200, "{error}");
+        assert_eq!(response.headers().get("x-shunt-account").unwrap(), "b");
+        response.bytes().await.unwrap();
+
+        let account_a = AccountConfig {
+            name: "a".to_string(),
+            store_family: Some(shunt::accounts::StoreFamily::Antigravity),
+            store_entry: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            state.accounts.needs_relogin("antigravity", &account_a),
+            dead,
+            "{error}"
+        );
+
+        gateway.abort();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 #[tokio::test]
 async fn singleton_still_serves_when_no_pool_exists() {
     if !can_bind_loopback() {

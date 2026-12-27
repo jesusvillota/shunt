@@ -195,9 +195,8 @@ pub struct AntigravityCred {
 /// `claude::auth`'s `TerminalRefresh`/`is_terminal_refresh_failure`, but as a
 /// field rather than a downcast marker: this path returns a plain
 /// `AdapterError`, not an `anyhow::Error`, so there is nothing to downcast.
-/// `get_valid` discards `terminal` via `?` (the `From` impl below);
-/// `force_refresh_if_access_token`'s callers act on it to decide whether to
-/// mark the account `needs_relogin`.
+/// Both `get_valid` (pool resolution) and `force_refresh_if_access_token`
+/// return it, and the pool marks a terminal account `needs_relogin`.
 #[derive(Debug)]
 pub(crate) struct AntigravityRefreshError {
     pub error: AdapterError,
@@ -382,7 +381,7 @@ impl AntigravityAuthStore {
 
     /// Return a valid access token plus the Code Assist project id, refreshing
     /// the token when it is stale.
-    pub async fn get_valid(&self) -> Result<AntigravityCred, AdapterError> {
+    pub(crate) async fn get_valid(&self) -> Result<AntigravityCred, AntigravityRefreshError> {
         let stored = self.read().await?;
         if is_stored_valid(&stored, SystemTime::now()) {
             let project_id = self.project_id(&stored).await?;
@@ -3064,7 +3063,7 @@ mod tests {
         );
 
         let error = store.get_valid().await.unwrap_err();
-        let bytes = to_bytes(error.response.into_body(), usize::MAX)
+        let bytes = to_bytes(error.error.response.into_body(), usize::MAX)
             .await
             .unwrap();
         let body = String::from_utf8_lossy(&bytes);
@@ -3097,7 +3096,7 @@ mod tests {
         );
 
         let error = store_at(path_buf, &server).get_valid().await.unwrap_err();
-        let bytes = to_bytes(error.response.into_body(), usize::MAX)
+        let bytes = to_bytes(error.error.response.into_body(), usize::MAX)
             .await
             .unwrap();
         let body = String::from_utf8_lossy(&bytes);
