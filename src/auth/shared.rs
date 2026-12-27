@@ -176,14 +176,20 @@ pub(crate) fn token_refresh_client() -> reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT
         .get_or_init(|| {
-            reqwest::Client::builder()
-                .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            let builder =
+                reqwest::Client::builder().redirect(reqwest::redirect::Policy::custom(|attempt| {
                     if attempt.previous().len() >= 10 || !is_safe_refresh_url(attempt.url()) {
                         attempt.error("unsafe or excessive token refresh redirect refused")
                     } else {
                         attempt.follow()
                     }
-                }))
+                }));
+            // Each unit test has its own runtime, and this client outlives them
+            // all: an idle connection left by a finished test would be handed to
+            // the next one that gets the same mock port.
+            #[cfg(test)]
+            let builder = builder.pool_max_idle_per_host(0);
+            builder
                 .build()
                 .expect("build redirect-hardened token refresh client")
         })
