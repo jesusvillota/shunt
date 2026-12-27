@@ -118,7 +118,7 @@ regex-lite = "0.1"
 # feature enabled the shared client negotiates h2 via ALPN.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "http2", "json"] }
 rpassword = "7"
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled"] }
 # `--features ui` only: embeds `ui/dist` at compile time (the Rust equivalent of
 # Go `embed`), keeping the one-binary guarantee with no runtime asset directory.
 # `debug-embed` makes a debug build embed too, instead of reading `ui/dist` off
@@ -131,7 +131,7 @@ rust-embed = { version = "8", features = ["debug-embed"], optional = true }
 # installed. Depend on rustls directly to install the process-wide default on
 # the first websocket handshake — see `ensure_crypto_provider` in
 # src/adapters/codex_ws.rs.
-rustls = { version = "0.23.45", default-features = false, features = ["aws_lc_rs"] }
+rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs"] }
 sentry = { version = "0.48.4", default-features = false, features = ["anyhow", "backtrace", "contexts", "metrics", "panic", "reqwest", "rustls", "tracing"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
