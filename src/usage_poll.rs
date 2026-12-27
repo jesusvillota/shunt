@@ -450,7 +450,7 @@ async fn fetch_antigravity_usage(
     let credential = match resolve_antigravity_account(account, client, base_url).await {
         Ok(credential) => credential,
         Err(error) => {
-            tracing::debug!(account = %account.name, error = %error.message, "usage poller: failed to resolve antigravity account credential");
+            tracing::debug!(account = %account.name, error = %error.error.message, "usage poller: failed to resolve antigravity account credential");
             return None;
         }
     };

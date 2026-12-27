@@ -144,6 +144,7 @@ pub async fn resolve_credential(
                 "Antigravity credential resolution timed out",
             )
             .await
+            .map_err(AdapterError::from)
             .map(|credential| Credential::AntigravityOauth {
                 access_token: credential.access_token,
                 project_id: credential.project_id,
@@ -153,15 +154,16 @@ pub async fn resolve_credential(
     }
 }
 
-pub async fn resolve_antigravity_account(
+pub(crate) async fn resolve_antigravity_account(
     account: &crate::config::AccountConfig,
     client: &reqwest::Client,
     base_url: &str,
-) -> Result<Credential, AdapterError> {
+) -> Result<Credential, antigravity::auth::AntigravityRefreshError> {
     if account.token_env.is_some() {
         return Err(auth_error(
             "Antigravity accounts require a credential file containing a project id",
-        ));
+        )
+        .into());
     }
     let path = match account.credentials.as_deref() {
         Some(path) => std::path::PathBuf::from(path),
@@ -459,14 +461,14 @@ const ANTIGRAVITY_CREDENTIAL_TIMEOUT: Duration = Duration::from_secs(120);
 /// staying a local of the cancelled future, so the lock outlives the write
 /// too — cancellation cannot hand the file to another writer while a rename is
 /// still in flight.
-async fn with_credential_timeout<T>(
+async fn with_credential_timeout<T, E: From<AdapterError>>(
     duration: Duration,
-    future: impl std::future::Future<Output = Result<T, AdapterError>>,
+    future: impl std::future::Future<Output = Result<T, E>>,
     timeout_message: &str,
-) -> Result<T, AdapterError> {
+) -> Result<T, E> {
     tokio::time::timeout(duration, future)
         .await
-        .map_err(|_| auth_error(timeout_message.to_string()))?
+        .map_err(|_| E::from(auth_error(timeout_message.to_string())))?
 }
 
 pub fn auth_error(message: impl Into<String>) -> AdapterError {
