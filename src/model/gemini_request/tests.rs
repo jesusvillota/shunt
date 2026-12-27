@@ -1027,3 +1027,26 @@ fn claude_tool_pairing_carries_ids_and_gemini_does_not() {
         .get("id")
         .is_none());
 }
+
+#[test]
+fn imported_tool_call_gets_a_placeholder_signature_on_gemini_3_and_4() {
+    for model in ["gemini-3.1-pro-preview", "gemini-4-hydrogen-sonar"] {
+        let input = json!({
+            "messages": [
+                {"role": "assistant", "content": [{
+                    "type": "tool_use", "id": "toolu_1", "name": "Read", "input": {}
+                }]},
+                {"role": "user", "content": [{
+                    "type": "tool_result", "tool_use_id": "toolu_1", "content": "ok"
+                }]}
+            ]
+        });
+
+        let out = translate_request_for_model(&input, model).unwrap();
+        assert_eq!(
+            out["contents"][0]["parts"][0]["thoughtSignature"],
+            GEMINI_THOUGHT_SIGNATURE_PLACEHOLDER,
+            "{model}"
+        );
+    }
+}
