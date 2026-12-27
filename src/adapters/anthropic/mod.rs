@@ -298,36 +298,18 @@ async fn forward_claude_oauth(
         }
         let request_body = request_body.into_raw();
 
-        let send = post_upstream(
+        let Some(upstream) = send_to_account(
             &state,
             &route,
+            account,
             &url,
-            request_headers.clone(),
-            request_body.clone(),
-        );
-        let upstream = match send
-            .count_attempt(&state.accounts, &route.provider, account)
-            .await
-        {
-            Ok(response) => response,
-            Err(error @ crate::upstream_timeout::SendError::Timeout { .. }) => {
-                return Err(error.into_adapter_error(upstream_error));
-            }
-            Err(crate::upstream_timeout::SendError::Transport(error)) => {
-                state.accounts.cooldown(
-                    &route.provider,
-                    account,
-                    Duration::from_secs(30),
-                    "transport",
-                );
-                tracing::warn!(
-                    provider = %route.provider,
-                    account = %account.name,
-                    error = %error.without_url(),
-                    "Claude OAuth upstream request failed"
-                );
-                continue;
-            }
+            &request_headers,
+            &request_body,
+            "Claude OAuth upstream request failed",
+        )
+        .await?
+        else {
+            continue;
         };
 
         state
@@ -429,8 +411,8 @@ async fn forward_claude_oauth(
                     &route,
                     account,
                     &url,
-                    request_headers,
-                    request_body,
+                    &request_headers,
+                    &request_body,
                     "Claude OAuth throttle retry failed",
                 )
                 .await?
@@ -616,8 +598,8 @@ async fn forward_claude_oauth(
                     &route,
                     account,
                     &url,
-                    retry_headers,
-                    request_body,
+                    &retry_headers,
+                    &request_body,
                     "Claude OAuth refresh retry failed",
                 )
                 .await?
@@ -1088,50 +1070,79 @@ async fn post_upstream(
     .await
 }
 
-/// Send a per-account retry POST, noting quota headers on success. On a
-/// transport error it cools the account down for 30s, logs `fail_msg`, and
-/// returns `None` so the caller fails over to the next account. A TTFB timeout
+/// Send one Claude OAuth POST to `account`. A transport failure (a TLS record
+/// error or reset on a reused connection) says nothing about the account, so
+/// it gets one immediate resend before rotating. Rotating straight away hands
+/// the request to the next candidate, which in a pool where every other
+/// account is quota-exhausted relays that account's 429 instead of the answer
+/// the healthy account would have given on a second send. Every transport
+/// failure logs `fail_msg` with a `retrying` field; only a repeated one cools
+/// the account down for 30s and returns `None` so the caller fails over to the
+/// next account. A TTFB timeout
 /// is returned directly as a 504 instead of being classified as transport
-/// failover. Shared by the throttle-retry and refresh-retry arms.
+/// failover.
+async fn send_to_account(
+    state: &AppState,
+    route: &Route,
+    account: &crate::config::AccountConfig,
+    url: &str,
+    headers: &HeaderMap,
+    body: &[u8],
+    fail_msg: &str,
+) -> Result<Option<reqwest::Response>, AdapterError> {
+    let mut transport_retry_left = true;
+    loop {
+        match post_upstream(state, route, url, headers.clone(), body.to_vec())
+            .count_attempt(&state.accounts, &route.provider, account)
+            .await
+        {
+            Ok(response) => return Ok(Some(response)),
+            Err(error @ crate::upstream_timeout::SendError::Timeout { .. }) => {
+                return Err(error.into_adapter_error(upstream_error));
+            }
+            Err(crate::upstream_timeout::SendError::Transport(error)) => {
+                let retrying = std::mem::take(&mut transport_retry_left);
+                tracing::warn!(
+                    provider = %route.provider,
+                    account = %account.name,
+                    retrying,
+                    error = %error.without_url(),
+                    "{}",
+                    fail_msg
+                );
+                if retrying {
+                    continue;
+                }
+                state.accounts.cooldown(
+                    &route.provider,
+                    account,
+                    Duration::from_secs(30),
+                    "transport",
+                );
+                return Ok(None);
+            }
+        }
+    }
+}
+
+/// Send a per-account retry POST through [`send_to_account`], noting quota
+/// headers on success. Shared by the throttle-retry and refresh-retry arms.
 async fn retry_upstream(
     state: &AppState,
     route: &Route,
     account: &crate::config::AccountConfig,
     url: &str,
-    headers: HeaderMap,
-    body: Vec<u8>,
+    headers: &HeaderMap,
+    body: &[u8],
     fail_msg: &str,
 ) -> Result<Option<reqwest::Response>, AdapterError> {
-    match post_upstream(state, route, url, headers, body)
-        .count_attempt(&state.accounts, &route.provider, account)
-        .await
-    {
-        Ok(response) => {
-            state
-                .accounts
-                .note_quota(&route.provider, account, response.headers());
-            Ok(Some(response))
-        }
-        Err(error @ crate::upstream_timeout::SendError::Timeout { .. }) => {
-            Err(error.into_adapter_error(upstream_error))
-        }
-        Err(crate::upstream_timeout::SendError::Transport(error)) => {
-            state.accounts.cooldown(
-                &route.provider,
-                account,
-                Duration::from_secs(30),
-                "transport",
-            );
-            tracing::warn!(
-                provider = %route.provider,
-                account = %account.name,
-                error = %error.without_url(),
-                "{}",
-                fail_msg
-            );
-            Ok(None)
-        }
+    let response = send_to_account(state, route, account, url, headers, body, fail_msg).await?;
+    if let Some(response) = &response {
+        state
+            .accounts
+            .note_quota(&route.provider, account, response.headers());
     }
+    Ok(response)
 }
 
 fn hold_admission_on_success(
@@ -1406,19 +1417,38 @@ fn outbound_headers(headers: &HeaderMap, credential: &Credential) -> HeaderMap {
             }
 
             const OAUTH_BETA: &str = "oauth-2025-04-20";
-            let beta = out
-                .get("anthropic-beta")
-                .and_then(|value| value.to_str().ok())
-                .unwrap_or_default();
-            let has_oauth_beta = beta.split(',').any(|token| token.trim() == OAUTH_BETA);
+            // Read every `anthropic-beta` field line: `headers::filtered` keeps
+            // repeated lines, and a client may spread its betas across several.
+            // Compare bytes rather than `to_str`, which rejects opaque values.
+            let has_oauth_beta = out
+                .get_all("anthropic-beta")
+                .iter()
+                .flat_map(|value| value.as_bytes().split(|&byte| byte == b','))
+                .any(|token| token.trim_ascii() == OAUTH_BETA.as_bytes());
             if !has_oauth_beta {
-                let value = if beta.is_empty() {
-                    OAUTH_BETA.to_string()
-                } else {
-                    format!("{beta},{OAUTH_BETA}")
-                };
-                if let Ok(value) = HeaderValue::from_str(&value) {
+                // `insert` replaces every existing line, so fold the readable
+                // lines into the one value it writes rather than only the first.
+                // An opaque line goes back as its own field line: merged in, it
+                // would hide the whole value from the `to_str`-based
+                // `safeguards::strip_safeguard_betas` that runs next.
+                let mut merged = String::new();
+                let mut opaque = Vec::new();
+                for value in out.get_all("anthropic-beta") {
+                    match value.to_str() {
+                        Ok(line) if !line.trim().is_empty() => {
+                            merged.push_str(line);
+                            merged.push(',');
+                        }
+                        Ok(_) => {}
+                        Err(_) => opaque.push(value.clone()),
+                    }
+                }
+                merged.push_str(OAUTH_BETA);
+                if let Ok(value) = HeaderValue::from_str(&merged) {
                     out.insert("anthropic-beta", value);
+                    for line in opaque {
+                        out.append("anthropic-beta", line);
+                    }
                 }
             }
         }
@@ -1763,7 +1793,7 @@ pub(crate) async fn mapped_error_envelope(
 mod tests {
     use axum::{
         body::Body,
-        http::{HeaderMap, StatusCode},
+        http::{HeaderMap, HeaderValue, StatusCode},
     };
 
     use crate::{accounts::CooldownScope, config::ApiKeyHeader};
@@ -1912,8 +1942,8 @@ mod tests {
             &claude_route(),
             &claude_account(),
             &server.uri(),
-            HeaderMap::new(),
-            Vec::new(),
+            &HeaderMap::new(),
+            &[],
             "retry failed",
         )
         .await
@@ -2101,15 +2131,16 @@ mod tests {
         let state =
             super::AppState::new(crate::config::Config::default(), reqwest::Client::new()).unwrap();
 
-        // Port 1 refuses immediately, so post_upstream returns a transport error
-        // and the helper must cool the account down and return None (fail over).
+        // Port 1 refuses immediately, so the send and its one resend both return a
+        // transport error and the helper must cool the account down and return
+        // None (fail over).
         let outcome = super::retry_upstream(
             &state,
             &claude_route(),
             &claude_account(),
             "http://127.0.0.1:1/v1/messages",
-            HeaderMap::new(),
-            Vec::new(),
+            &HeaderMap::new(),
+            &[],
             "retry failed",
         )
         .await
@@ -2266,6 +2297,118 @@ mod tests {
             unchanged.get("anthropic-beta").unwrap(),
             "feature-a, oauth-2025-04-20"
         );
+    }
+
+    fn beta_lines(headers: &HeaderMap) -> Vec<&str> {
+        headers
+            .get_all("anthropic-beta")
+            .iter()
+            .map(|value| value.to_str().unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn claude_oauth_keeps_every_beta_line_when_adding_the_oauth_beta() {
+        let credential = Credential::ClaudeOauth {
+            access_token: "oauth-token".to_string(),
+            account_uuid: None,
+        };
+        let mut headers = client_headers();
+        headers.append("anthropic-beta", "feature-a".parse().unwrap());
+        headers.append("anthropic-beta", "feature-b,feature-c".parse().unwrap());
+        let out = outbound_headers(&headers, &credential);
+        assert_eq!(
+            beta_lines(&out),
+            ["feature-a,feature-b,feature-c,oauth-2025-04-20"]
+        );
+    }
+
+    #[test]
+    fn claude_oauth_leaves_beta_lines_alone_when_a_later_line_has_the_oauth_beta() {
+        let credential = Credential::ClaudeOauth {
+            access_token: "oauth-token".to_string(),
+            account_uuid: None,
+        };
+        let mut headers = client_headers();
+        headers.append("anthropic-beta", "feature-a".parse().unwrap());
+        headers.append(
+            "anthropic-beta",
+            "oauth-2025-04-20,feature-b".parse().unwrap(),
+        );
+        let out = outbound_headers(&headers, &credential);
+        assert_eq!(
+            beta_lines(&out),
+            ["feature-a", "oauth-2025-04-20,feature-b"]
+        );
+    }
+
+    #[test]
+    fn claude_oauth_reads_opaque_beta_lines_as_bytes() {
+        let credential = Credential::ClaudeOauth {
+            access_token: "oauth-token".to_string(),
+            account_uuid: None,
+        };
+        // A non-ASCII line that already carries the OAuth beta: left alone.
+        let mut headers = client_headers();
+        headers.append("anthropic-beta", "feature-a".parse().unwrap());
+        headers.append(
+            "anthropic-beta",
+            HeaderValue::from_bytes(b"\xff,oauth-2025-04-20").unwrap(),
+        );
+        let out = outbound_headers(&headers, &credential);
+        assert_eq!(
+            beta_bytes(&out),
+            [&b"feature-a"[..], &b"\xff,oauth-2025-04-20"[..]]
+        );
+
+        // A non-ASCII line without it: kept byte for byte, as its own line
+        // after the merged readable ones.
+        let mut headers = client_headers();
+        headers.append("anthropic-beta", "feature-a".parse().unwrap());
+        headers.append("anthropic-beta", HeaderValue::from_bytes(b"\xff").unwrap());
+        let out = outbound_headers(&headers, &credential);
+        assert_eq!(
+            beta_bytes(&out),
+            [&b"feature-a,oauth-2025-04-20"[..], &b"\xff"[..]]
+        );
+    }
+
+    fn beta_bytes(headers: &HeaderMap) -> Vec<&[u8]> {
+        headers
+            .get_all("anthropic-beta")
+            .iter()
+            .map(HeaderValue::as_bytes)
+            .collect()
+    }
+
+    /// The merge must leave the readable betas readable for the safeguard
+    /// strip that runs right after it on a non-first-party host: an opaque line
+    /// beside a `dangerous-tool-use-*` beta must not shield that beta.
+    #[test]
+    fn claude_oauth_merge_keeps_safeguard_betas_strippable_next_to_an_opaque_line() {
+        let credential = Credential::ClaudeOauth {
+            access_token: "oauth-token".to_string(),
+            account_uuid: None,
+        };
+        let mut headers = client_headers();
+        headers.append(
+            "anthropic-beta",
+            "dangerous-tool-use-2026-09-03,feature-a".parse().unwrap(),
+        );
+        headers.append("anthropic-beta", HeaderValue::from_bytes(b"\xff").unwrap());
+        let mut out = outbound_headers(&headers, &credential);
+        super::safeguards::strip_safeguard_betas(&mut out, "http://127.0.0.1:9");
+        let readable = out
+            .get_all("anthropic-beta")
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .collect::<Vec<_>>()
+            .join(",");
+        assert!(
+            !readable.contains("dangerous-tool-use-"),
+            "the safeguard beta must be stripped, got {readable:?}"
+        );
+        assert!(readable.contains("feature-a") && readable.contains("oauth-2025-04-20"));
     }
 
     #[test]

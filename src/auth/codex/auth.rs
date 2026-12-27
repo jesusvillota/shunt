@@ -3,7 +3,7 @@ use std::{
     env, fs, io,
     path::{Path, PathBuf},
     sync::{Arc, LazyLock, Mutex as StdMutex, Weak},
-    time::SystemTime,
+    time::{Duration, SystemTime},
 };
 
 use serde::Deserialize;
@@ -112,12 +112,19 @@ impl From<AdapterError> for ChatGptAuthError {
     }
 }
 
+/// Upper bound on one refresh round trip, response body included. A refresh
+/// holds its path's single-flight lock, so a token endpoint that never answers
+/// would otherwise stall every request waiting on that account. Same bound as
+/// the Claude store.
+const CREDENTIAL_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
 #[derive(Debug, Clone)]
 pub struct CodexAuthStore {
     path: PathBuf,
     normalized_path: Arc<tokio::sync::OnceCell<PathBuf>>,
     client: reqwest::Client,
     token_url: String,
+    request_timeout: Duration,
 }
 
 /// In-process single-flight registry for ChatGPT OAuth refreshes, keyed by
@@ -179,6 +186,7 @@ impl CodexAuthStore {
             normalized_path: Arc::new(tokio::sync::OnceCell::new()),
             client,
             token_url,
+            request_timeout: CREDENTIAL_REQUEST_TIMEOUT,
         }
     }
 
@@ -189,7 +197,14 @@ impl CodexAuthStore {
             normalized_path: Arc::new(tokio::sync::OnceCell::new()),
             client,
             token_url,
+            request_timeout: CREDENTIAL_REQUEST_TIMEOUT,
         }
+    }
+
+    #[cfg(test)]
+    fn with_request_timeout(mut self, timeout: Duration) -> Self {
+        self.request_timeout = timeout;
+        self
     }
 
     pub async fn get_valid_chatgpt(&self) -> Result<ChatGptCred, ChatGptAuthError> {
@@ -270,11 +285,13 @@ impl CodexAuthStore {
         // consumed the old one.
         let client = self.client.clone();
         let token_url = self.token_url.clone();
+        let request_timeout = self.request_timeout;
         let path = self.normalized_auth_path().await?.clone();
         tokio::spawn(async move {
             let _refreshing = refreshing;
             let result = async {
-                let refreshed = refresh_tokens(&client, &token_url, &refresh_token).await?;
+                let refreshed = refresh_tokens(&client, &token_url, &refresh_token, request_timeout)
+                        .await?;
                 // Only a *rotated* refresh token makes a lost writeback terminal:
                 // the provider has already consumed the one on disk.
                 let rotated = refreshed
@@ -459,27 +476,38 @@ async fn refresh_tokens(
     _client: &reqwest::Client,
     token_url: &str,
     refresh_token: &str,
+    request_timeout: Duration,
 ) -> Result<RefreshResponse, ChatGptAuthError> {
-    let response = crate::auth::shared::token_refresh_client()
+    let request = crate::auth::shared::token_refresh_client()
         .post(token_url)
         .form(&[
             ("grant_type", "refresh_token"),
             ("refresh_token", refresh_token),
             ("client_id", CLIENT_ID),
-        ])
-        .send()
-        .await
-        .map_err(|error| {
+        ]);
+    // Bound the send and the body read together: a stall in either holds the
+    // refresh lock. A timeout is an ordinary, non-terminal refresh failure.
+    let (status, text) = tokio::time::timeout(request_timeout, async {
+        let response = request.send().await.map_err(|error| {
             ChatGptAuthError::new(format!(
                 "failed to refresh ChatGPT auth: {}",
                 error.without_url()
             ))
         })?;
-    let status = response.status();
-    let text = response
-        .text()
-        .await
-        .map_err(|_| ChatGptAuthError::new(INVALID_REFRESH_RESPONSE))?;
+        let status = response.status();
+        let text = response
+            .text()
+            .await
+            .map_err(|_| ChatGptAuthError::new(INVALID_REFRESH_RESPONSE))?;
+        Ok::<_, ChatGptAuthError>((status, text))
+    })
+    .await
+    .map_err(|_| {
+        ChatGptAuthError::new(format!(
+            "failed to refresh ChatGPT auth: timed out after {}s",
+            request_timeout.as_secs_f32()
+        ))
+    })??;
     if !status.is_success() {
         // Body before status: a 4xx on its own says nothing about whether the
         // failure is permanent. Only the OAuth `error` code separates "this
@@ -906,6 +934,39 @@ mod tests {
         let direct_lock = refresh_lock_for(direct_store.normalized_auth_path().await.unwrap());
         let alias_lock = refresh_lock_for(alias_store.normalized_auth_path().await.unwrap());
         assert!(Arc::ptr_eq(&direct_lock, &alias_lock));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Neither a silent endpoint nor a body that never completes may hold the
+    /// refresh lock: the refresh gives up, non-terminally, and keeps the pair.
+    #[tokio::test]
+    async fn refresh_against_a_stalled_endpoint_times_out_as_transient() {
+        let stalled = crate::testutil::StalledBody::start(
+            axum::http::StatusCode::OK,
+            "{\"access_token\":",
+            "\"never-delivered\"}",
+        )
+        .await;
+        let dir = temp_auth_dir("stalled-refresh");
+        let path = dir.join("auth.json");
+        write_auth(&path, &token(0, Some("acct_old")), "old-refresh");
+        let store = CodexAuthStore::with_token_url(
+            path.clone(),
+            reqwest::Client::new(),
+            format!("{}/token", stalled.base_url),
+        )
+        .with_request_timeout(Duration::from_millis(200));
+
+        let error = tokio::time::timeout(Duration::from_secs(5), store.force_refresh())
+            .await
+            .expect("the refresh must give up at its own bound")
+            .unwrap_err();
+        assert!(error.detail.contains("timed out"), "{}", error.detail);
+        assert!(error.terminal.is_none(), "a timeout must stay transient");
+        let stored: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(stored["tokens"]["refresh_token"], "old-refresh");
+
+        stalled.release().await;
         let _ = std::fs::remove_dir_all(dir);
     }
 
