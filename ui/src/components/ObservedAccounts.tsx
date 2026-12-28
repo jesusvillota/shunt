@@ -17,6 +17,8 @@ function statusNote(row: AccountRow, state: string): string | null {
       return 'The provider client owns refresh';
     case 'unavailable':
       return 'Current login could not read quota';
+    case 'tos-blocked':
+      return 'Appeal to Google, then re-add this account';
     case 'needs-relogin':
       return 'Re-add this account to sign in again';
     default:

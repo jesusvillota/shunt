@@ -11,6 +11,8 @@ function poolState(account: PoolAccount): string {
   // credential is *also* cooling down, and reporting only "cooling" is what made
   // a permanently dead account indistinguishable from a quota pause.
   if (account.disabled) return 'disabled';
+  if (account.tos_blocked) return 'blocked (Terms of Service)';
+  if (account.organization_blocked) return 'organization blocked';
   // A permanently dead credential remains the most actionable state even if
   // the operator has also paused this provider lane.
   if (account.needs_relogin) return 'needs re-login';
@@ -151,8 +153,8 @@ export function PoolHealth({ pool, onMutated }: PoolHealthProps): ReactElement {
                   <td>{account.name}</td>
                   <td>{titleCase(account.plan) || '—'}</td>
                   <td
-                    className={account.needs_relogin ? 'status' : undefined}
-                    data-state={account.needs_relogin ? 'needs-relogin' : undefined}
+                    className={account.needs_relogin || account.tos_blocked || account.organization_blocked ? 'status' : undefined}
+                    data-state={account.tos_blocked || account.organization_blocked ? 'tos-blocked' : account.needs_relogin ? 'needs-relogin' : undefined}
                     title={
                       account.needs_relogin
                         ? 'The stored credential was permanently rejected, or cannot be refreshed. Re-add this account to sign in again.'

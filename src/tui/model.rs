@@ -18,6 +18,7 @@ pub enum AccountState {
     Disabled,
     Paused,
     Blocked,
+    OrgBlocked,
     NeedsRelogin,
     Unseen,
     Cooling,
@@ -32,6 +33,7 @@ impl AccountState {
             Self::Disabled => "disabled",
             Self::Paused => "paused",
             Self::Blocked => "blocked (ToS)",
+            Self::OrgBlocked => "org blocked",
             Self::NeedsRelogin => "needs re-login",
             Self::Unseen => "unseen",
             Self::Cooling => "cooling down",
@@ -57,6 +59,8 @@ fn state_of(a: &AccountDto) -> AccountState {
         AccountState::Paused
     } else if a.tos_blocked {
         AccountState::Blocked
+    } else if a.organization_blocked {
+        AccountState::OrgBlocked
     } else if a.needs_relogin {
         AccountState::NeedsRelogin
     } else if !a.has_state {
@@ -399,6 +403,8 @@ mod tests {
         assert_eq!(state_of(&a), AccountState::Cooling);
         a.needs_relogin = true;
         assert_eq!(state_of(&a), AccountState::NeedsRelogin);
+        a.organization_blocked = true;
+        assert_eq!(state_of(&a), AccountState::OrgBlocked);
         a.tos_blocked = true;
         assert_eq!(state_of(&a), AccountState::Blocked);
         a.paused = true;

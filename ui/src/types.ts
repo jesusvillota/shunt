@@ -59,6 +59,8 @@ export interface PoolAccount {
   disabled?: boolean;
   paused?: boolean;
   needs_relogin?: boolean;
+  tos_blocked?: boolean;
+  organization_blocked?: boolean;
   has_state?: boolean;
   near_quota?: boolean;
   cooldown_secs_remaining?: number | null;
