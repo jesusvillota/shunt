@@ -127,7 +127,9 @@ pub fn list_account_meta() -> io::Result<Vec<AntigravityAccountMeta>> {
 /// state.
 pub fn remove_account(name: &str) -> anyhow::Result<bool> {
     validate_account_name(name)?;
-    super::auth::remove_named_account(&account_path(name))
+    let path = account_path(name);
+    super::block::clear(&path)?;
+    super::auth::remove_named_account(&path)
 }
 
 /// The stored access token for a named account, or `None` when missing/unreadable.
@@ -168,6 +170,8 @@ pub fn store_oauth_tokens(
     });
     let path = account_path(name);
     super::auth::write_named_account(&path, &value)?;
+    // A new sign-in starts clean; Google refuses again if the block still holds.
+    super::block::clear(&path)?;
     Ok(path)
 }
 

@@ -426,6 +426,9 @@ struct AccountHealth {
     needs_relogin: Option<ReloginCause>,
     /// Organization policy forbids OAuth. Excluded until process restart or forget.
     organization_blocked: bool,
+    /// Mirror of the on-disk Antigravity Terms of Service block
+    /// ([`crate::auth::antigravity::block`]).
+    tos_blocked: bool,
     /// Provider-scoped operator pauses. Quota/cooldown state is shared by physical
     /// account identity, but an operator pause belongs to the configured provider
     /// lane that was paused. Memory-only and cleared on restart.
@@ -498,6 +501,9 @@ pub struct AccountSnapshot {
     pub needs_relogin: bool,
     /// The upstream organization forbids OAuth for this account.
     pub organization_blocked: bool,
+    /// Google disabled this Antigravity account for a Terms of Service
+    /// violation; it is never selected.
+    pub tos_blocked: bool,
     /// Upstream attempts against this account since the process started:
     /// `requests_succeeded + requests_failed + requests_cancelled`. The five
     /// request fields are reported whether or not `has_state` is set: an
@@ -551,6 +557,7 @@ impl AccountSnapshot {
             quota_buckets: Vec::new(),
             needs_relogin,
             organization_blocked: false,
+            tos_blocked: false,
             requests_attempted: requests.attempted(),
             requests_succeeded: requests.succeeded(),
             requests_failed: requests.failed(),
@@ -999,8 +1006,9 @@ impl AccountPool {
             for (index, account) in accounts.iter().enumerate() {
                 let health = self.health_entry(&mut entries, account_key(&provider, account));
                 health.enabled |= !account.disabled;
-                paused[index] =
-                    health.paused_providers.contains(&provider) || health.organization_blocked;
+                paused[index] = health.paused_providers.contains(&provider)
+                    || health.organization_blocked
+                    || health.tos_blocked;
                 family_cooled[index] =
                     antigravity_cooldown(health, model).is_some_and(|until| until > now);
                 quota_expired |= expire_stale_quota(&mut health.quota, unix_now);
@@ -1776,7 +1784,9 @@ impl AccountPool {
         let mut earliest: Option<Instant> = None;
         for account in accounts.iter().filter(|account| !account.disabled) {
             let health = entries.get(&account_key(provider, account));
-            if health.is_some_and(|health| health.paused_providers.contains(provider)) {
+            if health.is_some_and(|health| {
+                health.paused_providers.contains(provider) || health.tos_blocked
+            }) {
                 continue;
             }
             let until = health
@@ -1794,6 +1804,22 @@ impl AccountPool {
         let health = self.health_entry(&mut entries, account_key(provider, account));
         health.organization_blocked = true;
         health.observed = true;
+    }
+
+    /// Exclude or readmit an Antigravity account according to its on-disk
+    /// Terms of Service block.
+    pub(crate) fn set_tos_blocked(&self, provider: &str, account: &AccountConfig, blocked: bool) {
+        let mut entries = self.entries.lock().expect("account health lock poisoned");
+        let health = self.health_entry(&mut entries, account_key(provider, account));
+        health.tos_blocked = blocked;
+        health.observed |= blocked;
+    }
+
+    pub(crate) fn is_tos_blocked(&self, provider: &str, account: &AccountConfig) -> bool {
+        let entries = self.entries.lock().expect("account health lock poisoned");
+        entries
+            .get(&account_key(provider, account))
+            .is_some_and(|health| health.tos_blocked)
     }
 
     pub fn cooldown(
@@ -2155,6 +2181,7 @@ impl AccountPool {
                 health.model_cooldowns.clear();
                 health.antigravity_cooldowns = [None; 2];
                 health.organization_blocked = false;
+                health.tos_blocked = false;
             }
             removed_quota
         };
@@ -2681,6 +2708,7 @@ impl AccountPool {
                         available: !account.disabled
                             && !health.paused_providers.contains(provider)
                             && !health.organization_blocked
+                            && !health.tos_blocked
                             && !cooling
                             && !quota.near,
                         near_quota: quota.near,
@@ -2718,6 +2746,7 @@ impl AccountPool {
                         // it here as well.
                         needs_relogin: health.needs_relogin.is_some() || store_condemned,
                         organization_blocked: health.organization_blocked,
+                        tos_blocked: health.tos_blocked,
                         requests_attempted: requests.attempted(),
                         requests_succeeded: requests.succeeded(),
                         requests_failed: requests.failed(),

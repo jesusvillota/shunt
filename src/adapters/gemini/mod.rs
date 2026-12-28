@@ -206,6 +206,22 @@ async fn forward(
             "all Antigravity accounts are paused or disabled",
         ));
     }
+    for account in &accounts {
+        state.accounts.set_tos_blocked(
+            &route.provider,
+            account,
+            crate::auth::antigravity::block::is_blocked(account),
+        );
+    }
+    if accounts
+        .iter()
+        .all(|account| account.disabled || state.accounts.is_tos_blocked(&route.provider, account))
+    {
+        return Err(map_gemini_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "all Antigravity accounts are disabled or blocked for Terms of Service violations",
+        ));
+    }
     let mut order = state.accounts.select_order(
         &route.provider,
         &accounts,
@@ -326,6 +342,12 @@ async fn forward(
                 {
                     return Err(error);
                 }
+                // The refusal marked the account in `forward_single`; the
+                // request itself is fine, so another account serves it.
+                if state.accounts.is_tos_blocked(&route.provider, account) {
+                    last_error = Some(error);
+                    continue;
+                }
                 let status = error.response.status();
                 // The empty `HeaderMap` here only feeds the Relay-vs-not
                 // decision, never the cooldown: `classify_antigravity`'s
@@ -401,6 +423,10 @@ async fn forward(
                                                 .is_some()
                                         {
                                             return Err(retry_error);
+                                        }
+                                        if state.accounts.is_tos_blocked(&route.provider, account) {
+                                            last_error = Some(retry_error);
+                                            continue;
                                         }
                                         let retry_status = retry_error.response.status();
                                         if retry_status == StatusCode::UNAUTHORIZED {
@@ -796,6 +822,18 @@ async fn forward_single(
                 }
             };
         if let Some(account) = account {
+            if crate::auth::antigravity::block::is_tos_refusal(status, &body_text) {
+                crate::auth::antigravity::block::mark(account, &body_text);
+                state
+                    .accounts
+                    .set_tos_blocked(&route.provider, account, true);
+                tracing::warn!(
+                    provider = %route.provider,
+                    account = %account.name,
+                    "Antigravity account blocked by Google for a Terms of Service violation; \
+                     no more requests are sent to it"
+                );
+            }
             cooldown_for_antigravity_error(
                 state,
                 route,

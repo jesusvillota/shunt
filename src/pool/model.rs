@@ -35,6 +35,7 @@ pub struct AccountDto {
     pub paused: bool,
     pub needs_relogin: bool,
     pub organization_blocked: bool,
+    pub tos_blocked: bool,
     pub has_state: bool,
     pub near_quota: bool,
     pub priority: Option<u32>,

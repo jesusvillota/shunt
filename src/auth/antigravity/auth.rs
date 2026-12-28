@@ -15,10 +15,11 @@
 //! only refresh outcomes.
 
 use std::{
+    collections::HashMap,
     fs, io,
     path::{Path, PathBuf},
-    sync::Arc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    sync::{Arc, LazyLock},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use serde::{Deserialize, Serialize};
@@ -107,6 +108,17 @@ const EXPIRY_BUFFER: Duration = Duration::from_secs(5 * 60);
 /// `onboardUser` POST, or one operation-poll GET — split into its own send
 /// and body-read window, so a single leg can block for up to twice this.
 const ONBOARD_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How long a failed project discovery is not repeated for the same login.
+const DISCOVERY_RETRY_DELAY: Duration = Duration::from_secs(60 * 60);
+
+type DiscoveryFailures = HashMap<(PathBuf, String), Instant>;
+
+fn discovery_failures() -> std::sync::MutexGuard<'static, DiscoveryFailures> {
+    static FAILURES: LazyLock<std::sync::Mutex<DiscoveryFailures>> =
+        LazyLock::new(Default::default);
+    FAILURES.lock().expect("discovery failure lock poisoned")
+}
 
 /// How long to wait between operation polls, matching the interval the
 /// reference client uses (`packages/core/src/code_assist/setup.ts` in
@@ -725,13 +737,32 @@ impl AntigravityAuthStore {
                 return Ok(project.clone());
             }
         }
+        // Without this an account that cannot be onboarded sends
+        // `loadCodeAssist` + `onboardUser` on every usage poll, once a minute
+        // for as long as the gateway runs. Keyed by the refresh token too, so a
+        // new sign-in retries at once. Known limit: a transient failure also
+        // waits out the full delay.
+        let attempt = (self.path.clone(), stored.refresh_token.clone());
+        if discovery_failures()
+            .get(&attempt)
+            .is_some_and(|at| at.elapsed() < DISCOVERY_RETRY_DELAY)
+        {
+            return Err(auth_error(
+                "Antigravity project discovery failed recently; not retrying yet",
+            ));
+        }
         let project = self
             .discover_project(&stored.access_token)
             .await
             .inspect_err(|error| {
+                discovery_failures().insert(attempt.clone(), Instant::now());
                 // Discovery on the request path means login did not persist a
                 // project id; say so rather than surfacing a bare HTTP failure.
-                tracing::warn!("Antigravity project discovery failed: {}", error.message);
+                tracing::warn!(
+                    credential = %self.path.display(),
+                    "Antigravity project discovery failed: {}; next attempt in an hour",
+                    error.message
+                );
             })?;
         let mut cache = self.project_cache.write().await;
         *cache = Some(project.clone());
@@ -985,7 +1016,13 @@ impl AntigravityAuthStore {
             .map_err(|_| auth_error("Antigravity onboardUser timed out reading the response"))?
             .map_err(|error| auth_error(format!("invalid JSON from onboardUser: {error}")))?;
 
-        match onboard_operation_outcome(&payload)? {
+        // `AdapterError` keeps only "authentication failed" as its message, so
+        // the reply is the one record of why onboarding did not yield a project.
+        let outcome = onboard_operation_outcome(&payload).inspect_err(|_| {
+            let reply: String = payload.to_string().chars().take(1000).collect();
+            tracing::warn!(%reply, "Antigravity onboardUser returned no usable project");
+        })?;
+        match outcome {
             OnboardOperation::Done(project) => Ok(project),
             OnboardOperation::Pending(name) => tokio::time::timeout(
                 ONBOARD_POLL_DEADLINE,
@@ -1882,6 +1919,33 @@ mod tests {
         assert_eq!(default_tier_id(&current_only), "current-tier");
 
         assert_eq!(default_tier_id(&json!({})), "free-tier");
+    }
+
+    #[tokio::test]
+    async fn a_failed_discovery_is_not_repeated_until_the_login_changes() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1internal:loadCodeAssist"))
+            .respond_with(wiremock::ResponseTemplate::new(403))
+            .expect(2)
+            .mount(&server)
+            .await;
+        let file = temp_auth_file("discovery-backoff");
+        let mut stored = StoredAuth {
+            access_token: "access".to_string(),
+            refresh_token: "refresh-1".to_string(),
+            expiry_date: Some(future_millis(3600)),
+            email: None,
+            project_id: None,
+        };
+        write(&file, &stored);
+        assert!(store_at(file.clone(), &server).get_valid().await.is_err());
+        assert!(store_at(file.clone(), &server).get_valid().await.is_err());
+
+        stored.refresh_token = "refresh-2".to_string();
+        write(&file, &stored);
+        assert!(store_at(file.clone(), &server).get_valid().await.is_err());
+        let _ = std::fs::remove_file(file);
     }
 
     #[tokio::test]

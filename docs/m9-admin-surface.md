@@ -474,7 +474,7 @@ Managed provisioning and store metadata remain available under a collapsed
 **Manage pool accounts (advanced)** section. `AccountPool::snapshot(provider, &[AccountConfig], model)` returns a token-free,
 serializable view per account: 5h/7d/7d_oi utilization + reset, unified status,
 account-wide cooldown-seconds-remaining, Fable-only cooldown-seconds-remaining,
-`near_quota`, a `needs_relogin` flag, and a derived `available` flag. The Fable-only cooldown counts
+`near_quota`, a `needs_relogin` flag, a `tos_blocked` flag (the Antigravity Terms of Service block, which unlike `needs_relogin` does exclude the account from selection), and a derived `available` flag. The Fable-only cooldown counts
 toward `available` only when `model` is a Fable model, so an account cooling on
 its `7d_oi` bucket still reports available to every other family. Because the
 admin snapshot is taken with `model = None`, the dashboard carries the
