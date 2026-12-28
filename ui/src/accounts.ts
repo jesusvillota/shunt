@@ -84,6 +84,8 @@ const WINDOW_KEYS = [
  */
 function managedState(account: PoolAccount): string {
   if (account.disabled) return 'disabled';
+  if (account.tos_blocked) return 'tos-blocked';
+  if (account.organization_blocked) return 'org-blocked';
   if (account.needs_relogin) return 'needs-relogin';
   if (!account.has_state) return 'unseen';
   if (account.cooldown_secs_remaining) return 'cooling';
@@ -269,6 +271,8 @@ export function effectiveState(row: AccountRow): string {
   // expired token.
   if (
     row.state === 'disabled' ||
+    row.state === 'tos-blocked' ||
+    row.state === 'org-blocked' ||
     row.state === 'needs-relogin' ||
     row.state === 'cooling' ||
     row.state === 'near-quota' ||
@@ -288,6 +292,10 @@ export function effectiveState(row: AccountRow): string {
 
 export function rowStatusText(state: string): string {
   switch (state) {
+    case 'tos-blocked':
+      return 'Blocked (Terms of Service)';
+    case 'org-blocked':
+      return 'Organization blocked';
     case 'needs-relogin':
       return 'Needs re-login';
     case 'expired':

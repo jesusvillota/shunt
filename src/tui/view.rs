@@ -95,7 +95,9 @@ fn state_style(state: AccountState) -> Style {
         AccountState::Paused => Style::new().fg(Color::Magenta).bold(),
         AccountState::NearQuota | AccountState::CoolingFable => Style::new().fg(Color::Yellow),
         AccountState::Cooling => Style::new().fg(Color::LightRed),
-        AccountState::Blocked | AccountState::NeedsRelogin => Style::new().fg(Color::Red).bold(),
+        AccountState::Blocked | AccountState::OrgBlocked | AccountState::NeedsRelogin => {
+            Style::new().fg(Color::Red).bold()
+        }
         AccountState::Disabled | AccountState::Unseen => Style::new().fg(Color::DarkGray),
     }
 }

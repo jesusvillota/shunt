@@ -461,6 +461,7 @@ managed state (`available`/`unseen`), which is the "Needs login" case this
 matching was built for.
 
 Within the managed states both tables run one ladder — `disabled`,
+`tos_blocked`, `organization_blocked`,
 `needs_relogin`, `!has_state`, account-wide cooldown, `near_quota`, Fable-only
 cooldown — so the same account cannot read `near quota` in the managed-pool
 table while the Accounts table calls it `Cooling` (issue #512). The cooldown is
