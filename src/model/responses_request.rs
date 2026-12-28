@@ -449,7 +449,7 @@ fn input_items(request: &Value, context: &ToolSearchContext) -> Vec<Value> {
             match block.get("type").and_then(Value::as_str) {
                 Some("text") => text_part(role, block, &mut pending),
                 Some("image") => image_part(block, &mut pending),
-                Some("document") => document_part(block, &mut pending),
+                Some("document") => pending.extend(document_items(block)),
                 Some("tool_use") => tool_use_item(&mut out, role, &mut pending, block, context),
                 Some("tool_result") => {
                     tool_result_item(&mut out, role, &mut pending, block, context)
@@ -534,12 +534,6 @@ fn image_part(block: &Value, pending: &mut Vec<Value>) {
     }
 }
 
-fn document_part(block: &Value, pending: &mut Vec<Value>) {
-    if let Some(item) = file_content_item(block) {
-        pending.push(item);
-    }
-}
-
 /// Anthropic `image` block -> Responses `input_image`. `image_url` accepts both
 /// a passthrough URL and a base64 `data:` URI, so both source shapes map to it.
 fn image_content_item(block: &Value) -> Option<Value> {
@@ -547,31 +541,63 @@ fn image_content_item(block: &Value) -> Option<Value> {
     Some(json!({"type": "input_image", "image_url": image_url}))
 }
 
-/// Anthropic `document` block (e.g. a PDF) -> Responses `input_file`. Unlike
-/// images, `input_file` splits by key: `file_url` for a URL source, `file_data`
-/// for base64. Source shapes shunt can't represent are dropped (return None)
-/// rather than forwarded as an empty, invalid `data:` URI.
-fn file_content_item(block: &Value) -> Option<Value> {
-    let source = block.get("source")?;
-    let mut item = match source.get("type").and_then(Value::as_str) {
-        Some("url") => {
-            let url = source.get("url").and_then(Value::as_str)?;
-            json!({"type": "input_file", "file_url": url})
-        }
-        Some("base64") | None => {
-            let data = source.get("data").and_then(Value::as_str)?;
-            let media_type = source
-                .get("media_type")
-                .and_then(Value::as_str)
-                .unwrap_or("application/pdf");
-            json!({"type": "input_file", "file_data": format!("data:{media_type};base64,{data}")})
-        }
-        _ => return None,
+const OMITTED_DOCUMENT: &str = "[document omitted:";
+
+/// Anthropic `document` block -> Responses content items. A `text` or `content`
+/// source goes as `input_text` (and `input_image`); a URL or base64 source goes
+/// as `input_file`, keyed `file_url` or `file_data`. Any other source, or one
+/// with no payload, becomes a short note: dropping it would leave the model
+/// unaware, and an empty `data:` URI is invalid.
+fn document_items(block: &Value) -> Vec<Value> {
+    let source = block.get("source");
+    let field = |name: &str| {
+        source
+            .and_then(|source| source.get(name))
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
     };
-    if let Some(filename) = block.get("title").and_then(Value::as_str) {
-        item["filename"] = json!(filename);
+    let text = |text: &str| json!({"type": "input_text", "text": text});
+    let file = |key: &str, value: String| {
+        let mut item = json!({"type": "input_file"});
+        item[key] = json!(value);
+        if let Some(filename) = block.get("title").and_then(Value::as_str) {
+            item["filename"] = json!(filename);
+        }
+        item
+    };
+    let source_type = source
+        .and_then(|source| source.get("type"))
+        .and_then(Value::as_str);
+    let items: Vec<Value> = match source_type {
+        Some("text") => field("data").map(text).into_iter().collect(),
+        Some("content") => content_blocks(source.and_then(|source| source.get("content")))
+            .iter()
+            .filter_map(|inner| match inner.get("type").and_then(Value::as_str) {
+                Some("text") => inner.get("text").and_then(Value::as_str).map(text),
+                Some("image") => image_content_item(inner),
+                _ => None,
+            })
+            .collect(),
+        Some("url") => field("url")
+            .map(|url| file("file_url", url.to_string()))
+            .into_iter()
+            .collect(),
+        Some("base64") | None => field("data")
+            .map(|data| {
+                let media_type = field("media_type").unwrap_or("application/pdf");
+                file("file_data", format!("data:{media_type};base64,{data}"))
+            })
+            .into_iter()
+            .collect(),
+        _ => Vec::new(),
+    };
+    if items.is_empty() {
+        let kind = source_type.unwrap_or("unknown");
+        return vec![text(&format!(
+            "{OMITTED_DOCUMENT} this route cannot read this {kind} source]"
+        ))];
     }
-    Some(item)
+    items
 }
 
 /// Resolve an Anthropic block `source` to a URL string: a passthrough `url`
@@ -846,16 +872,20 @@ fn tool_result_output(block: &Value, schema_map: &HashMap<&str, (&str, &Value)>)
             if has_rich {
                 let mut items = blocks
                     .iter()
-                    .filter_map(|inner| match inner.get("type").and_then(Value::as_str) {
+                    .flat_map(|inner| match inner.get("type").and_then(Value::as_str) {
                         Some("text") => inner
                             .get("text")
                             .and_then(Value::as_str)
-                            .map(|text| json!({"type": "input_text", "text": text})),
-                        Some("image") => image_content_item(inner),
-                        Some("document") => file_content_item(inner),
+                            .map(|text| json!({"type": "input_text", "text": text}))
+                            .into_iter()
+                            .collect(),
+                        Some("image") => image_content_item(inner).into_iter().collect(),
+                        Some("document") => document_items(inner),
                         Some("tool_reference") => tool_reference_text(inner, schema_map)
-                            .map(|text| json!({"type": "input_text", "text": text})),
-                        _ => None,
+                            .map(|text| json!({"type": "input_text", "text": text}))
+                            .into_iter()
+                            .collect(),
+                        _ => Vec::new(),
                     })
                     .collect::<Vec<_>>();
                 // Preserve the failure signal the text-only branch conveys: a
@@ -866,7 +896,9 @@ fn tool_result_output(block: &Value, schema_map: &HashMap<&str, (&str, &Value)>)
                         && item
                             .get("text")
                             .and_then(Value::as_str)
-                            .is_some_and(|text| !text.is_empty())
+                            .is_some_and(|text| {
+                                !text.is_empty() && !text.starts_with(OMITTED_DOCUMENT)
+                            })
                 });
                 if is_error && !has_text {
                     items.insert(

@@ -104,6 +104,10 @@ a custom OpenAI-compatible endpoint (LiteLLM, vLLM, OpenRouter, self-hosted) isn
 same way and needs `tool_search = true` to opt in. Set `tool_search = false` here to force the text
 shim instead. See [Tool search](/guides/codex/#tool-search).
 
+## Documents
+
+PDFs (base64 or URL) reach the model as `input_file`. Text documents are sent as plain text. A source shunt cannot forward, such as an Anthropic Files API id, becomes a short `[document omitted: …]` note. This applies to every Responses provider, both in messages and in tool results.
+
 ## Stop sequences
 
 The Responses API has **no `stop` parameter** — Chat Completions has one, Responses does not — so

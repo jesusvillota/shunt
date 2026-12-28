@@ -3550,18 +3550,67 @@ fn url_sourced_image_passes_url_through() {
 }
 
 #[test]
-fn unrepresentable_document_source_is_dropped_not_emptied() {
-    // A source shunt can't represent must not become an empty "data:...;base64," URI.
+fn unrepresentable_document_source_becomes_a_note_not_an_empty_file() {
     let out = translate(json!({
         "messages": [{"role": "user", "content": [
-            {"type": "text", "text": "read"},
-            {"type": "document", "source": {"type": "file", "file_id": "file_123"}}
+            {"type": "document", "source": {"type": "file", "file_id": "file_123"}},
+            {"type": "document", "source": {"type": "base64", "data": ""}}
         ]}]
     }));
-    // Only the text survives; the unrepresentable document is dropped.
     assert_eq!(
         out["input"][0]["content"],
-        json!([{"type": "input_text", "text": "read"}])
+        json!([
+            {"type": "input_text", "text": "[document omitted: this route cannot read this file source]"},
+            {"type": "input_text", "text": "[document omitted: this route cannot read this base64 source]"}
+        ])
+    );
+}
+
+#[test]
+fn text_documents_are_sent_as_text_top_level_and_in_tool_results() {
+    let documents = json!([
+        {"type": "document", "source": {"type": "text", "media_type": "text/plain", "data": "plain"}},
+        {"type": "document", "source": {"type": "content", "content": "string"}},
+        {"type": "document", "source": {"type": "content", "content": [
+            {"type": "text", "text": "block"},
+            {"type": "image", "source": {"type": "url", "url": "https://example.com/x.png"}}
+        ]}}
+    ]);
+    let expected = json!([
+        {"type": "input_text", "text": "plain"},
+        {"type": "input_text", "text": "string"},
+        {"type": "input_text", "text": "block"},
+        {"type": "input_image", "image_url": "https://example.com/x.png"}
+    ]);
+    let out = translate(json!({
+        "messages": [{"role": "user", "content": documents.clone()}]
+    }));
+    assert_eq!(out["input"][0]["content"], expected);
+
+    let out = translate(json!({
+        "messages": [{"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "toolu_1", "content": documents}
+        ]}]
+    }));
+    assert_eq!(out["input"][0]["output"], expected);
+}
+
+#[test]
+fn errored_tool_result_with_omitted_document_keeps_failure_signal() {
+    let out = translate(json!({
+        "messages": [{"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "toolu_1", "is_error": true, "content": [
+                {"type": "document", "source": {"type": "file", "file_id": "file_123"}}
+            ]}
+        ]}]
+    }));
+    assert_eq!(
+        out["input"][0]["output"][0]["text"],
+        "Tool execution failed"
+    );
+    assert_eq!(
+        out["input"][0]["output"][1]["text"],
+        "[document omitted: this route cannot read this file source]"
     );
 }
 

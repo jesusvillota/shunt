@@ -104,6 +104,10 @@ Responses 转换支持一个按提供方或按路由的推理力度旋钮
 需要 `tool_search = true` 来选择加入。在这里设置 `tool_search = false` 可强制改用文本
 垫片。见 [工具搜索](/zh-cn/guides/codex/#工具搜索)。
 
+## 文档
+
+PDF(base64 或 URL)以 `input_file` 形式发送给模型。文本文档以纯文本发送。shunt 无法转发的来源(例如 Anthropic Files API 的 id)会变成一条简短的 `[document omitted: …]` 说明。此规则适用于所有 Responses 提供商,消息和工具结果中均适用。
+
 ## 停止序列
 
 Responses API **没有 `stop` 参数** —— Chat Completions 有,Responses 没有 —— 所以客户端的 Anthropic

@@ -106,6 +106,10 @@ ChatGPT / Codex バックエンドです — そのためネイティブが自�
 `tool_search = true` が必要です。ここで `tool_search = false` を設定すると、代わりにテキストシムを強制します。
 [ツール検索](/ja/guides/codex/#ツール検索)を参照してください。
 
+## ドキュメント
+
+PDF(base64 または URL)は `input_file` としてモデルに渡されます。テキストドキュメントはプレーンテキストとして送信されます。Anthropic Files API の id のように shunt が転送できないソースは、短い `[document omitted: …]` という注記に置き換わります。これはすべての Responses プロバイダーで、メッセージとツール結果の両方に適用されます。
+
 ## ストップシーケンス
 
 Responses API には **`stop` パラメーターがありません** — Chat Completions にはありますが、Responses
