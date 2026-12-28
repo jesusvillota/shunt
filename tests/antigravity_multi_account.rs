@@ -613,3 +613,82 @@ async fn failover_counts_one_attempt_against_each_account() {
     gateway.abort();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn terms_of_service_refusal_blocks_the_account_across_restarts() {
+    if !can_bind_loopback() {
+        return;
+    }
+
+    let backend = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1internal:generateContent"))
+        .and(header("authorization", "Bearer token-a"))
+        .respond_with(ResponseTemplate::new(403).set_body_json(json!({
+            "error": {
+                "code": 403,
+                "message": "This service has been disabled in this account for violation of Terms of Service. Please submit an appeal to continue using this product.",
+                "status": "PERMISSION_DENIED"
+            }
+        })))
+        .mount(&backend)
+        .await;
+    mount_backend(&backend, "no-such-token").await;
+
+    let dir = fresh_dir("tos-block");
+    let accounts_dir = dir.join("accounts");
+    std::fs::create_dir_all(&accounts_dir).unwrap();
+    write_account(&accounts_dir, "a", "token-a", "proj-a");
+    write_account(&accounts_dir, "b", "token-b", "proj-b");
+
+    let mut vars = common::env_lock().await;
+    vars.set("SHUNT_ANTIGRAVITY_ACCOUNTS_DIR", &accounts_dir);
+    vars.set("SHUNT_ANTIGRAVITY_AUTH_FILE", dir.join("no-singleton.json"));
+
+    // The second gateway stands for a restart: it starts with an empty pool.
+    for run in 0..2 {
+        let (addr, gateway, state) = serve_with_state(config_with_base(&dir, &backend.uri())).await;
+        for _ in 0..2 {
+            let response = post_message(addr).await;
+            assert_eq!(response.status(), 200, "run {run}");
+            assert_eq!(response.headers().get("x-shunt-account").unwrap(), "b");
+            response.bytes().await.unwrap();
+        }
+        let provider = state.config.provider("antigravity").unwrap();
+        let accounts = provider.resolve_pool_accounts().await.unwrap();
+        let rows = state
+            .accounts
+            .snapshot("antigravity", &accounts, None, None);
+        let a = rows.iter().find(|row| row.name == "a").unwrap();
+        assert!(a.tos_blocked && !a.available);
+        gateway.abort();
+    }
+
+    let refused = backend
+        .received_requests()
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|request| {
+            request.headers.get("authorization").map(|v| v.as_bytes())
+                == Some(b"Bearer token-a".as_slice())
+                && request.url.path() == "/v1internal:generateContent"
+        })
+        .count();
+    assert_eq!(refused, 1, "a blocked account gets no more requests");
+    assert!(accounts_dir.join("a.blocked").exists());
+
+    // Signing in again lifts the block.
+    shunt::auth::antigravity::store::store_oauth_tokens(
+        "a",
+        "token-a2",
+        "refresh-a2",
+        Some(future_expiry_ms()),
+        None,
+        Some("proj-a"),
+    )
+    .unwrap();
+    assert!(!accounts_dir.join("a.blocked").exists());
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}

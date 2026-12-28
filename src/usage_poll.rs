@@ -284,6 +284,12 @@ async fn poll_all_with_probe(state: &AppState, agy_probe: &mut antigravity::usag
                 };
                 state.accounts.sync_enabled_accounts(name, &accounts);
                 for account in &accounts {
+                    // A blocked account gets no quota polls either.
+                    let blocked = antigravity::block::is_blocked(account);
+                    state.accounts.set_tos_blocked(name, account, blocked);
+                    if blocked {
+                        continue;
+                    }
                     let key = account_key(name, account);
                     if let Some(CachedUsage::Antigravity(buckets)) = cached.get(&key) {
                         if applied.insert((key.clone(), name.clone())) {

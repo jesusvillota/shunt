@@ -244,7 +244,7 @@ Two limits are worth knowing before you route production traffic:
 Each pool attempt resolves its own credential — access token plus cached project id — and rebuilds
 the request (catalog lookup included) for that account, so a rotation never leaks one account's
 project into another's turn. A `429 RESOURCE_EXHAUSTED` cools only the requested quota family on that account and tries the next
-one; a client error (4xx other than 401/429) is relayed without rotating. The response carries
+one; a client error (4xx other than 401/429 and the Terms of Service 403 below) is relayed without rotating. The response carries
 `x-shunt-account` naming the account that served it. If every account fails, the last upstream
 error is relayed, so the cause stays visible.
 
@@ -265,6 +265,10 @@ Cooldowns use `Retry-After` when present, otherwise the upstream error's `Resets
 message, otherwise 60 seconds. Reset delays are not capped at one hour; weekly exhaustion stays
 excluded until its reported reset. These cooldowns are held in memory and clear on gateway restart.
 Authentication and transport failures still affect the whole account.
+
+**Terms of Service block.** When Google answers `403 This service has been disabled in this account for violation of Terms of Service`, shunt blocks that account and serves the request with another one. The account gets no more requests or quota polls, and `shunt pool` and `shunt tui` show it as blocked. The block survives restarts: it is the file `<name>.blocked` beside the account's credential. Appeal to Google, then sign the account in again (`shunt login antigravity --name <name>`) or delete the file.
+
+A failed project discovery for an account is not repeated for an hour, unless the account is signed in again.
 
 ## Usage reporting
 

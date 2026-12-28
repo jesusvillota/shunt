@@ -17,6 +17,7 @@ pub use crate::pool::model::{AccountDto, PoolResponse, ProviderDto, QuotaBucketD
 pub enum AccountState {
     Disabled,
     Paused,
+    Blocked,
     NeedsRelogin,
     Unseen,
     Cooling,
@@ -30,6 +31,7 @@ impl AccountState {
         match self {
             Self::Disabled => "disabled",
             Self::Paused => "paused",
+            Self::Blocked => "blocked (ToS)",
             Self::NeedsRelogin => "needs re-login",
             Self::Unseen => "unseen",
             Self::Cooling => "cooling down",
@@ -53,6 +55,8 @@ fn state_of(a: &AccountDto) -> AccountState {
         AccountState::Disabled
     } else if a.paused {
         AccountState::Paused
+    } else if a.tos_blocked {
+        AccountState::Blocked
     } else if a.needs_relogin {
         AccountState::NeedsRelogin
     } else if !a.has_state {
@@ -395,6 +399,8 @@ mod tests {
         assert_eq!(state_of(&a), AccountState::Cooling);
         a.needs_relogin = true;
         assert_eq!(state_of(&a), AccountState::NeedsRelogin);
+        a.tos_blocked = true;
+        assert_eq!(state_of(&a), AccountState::Blocked);
         a.paused = true;
         assert_eq!(state_of(&a), AccountState::Paused);
         a.disabled = true;
