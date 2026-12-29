@@ -3,7 +3,7 @@
 //! Queried fresh on every call, never compiled in: `codex debug models`,
 //! `opencode models`, and for `agy` the `[[models]]` the gateway serves as
 //! `…-via-antigravity` whose upstream model `agy models` still lists. These
-//! shell out, so call them from `shunt tui` or `shunt models` (a normal login
+//! shell out, so call them from `shunt model-prefs` or `shunt models` (a normal login
 //! shell), not from the launchd daemon whose `PATH` is minimal.
 
 use std::{
@@ -153,8 +153,8 @@ pub fn fetch(platform: &str, config: Option<&Path>) -> Result<Vec<String>, Strin
         "codex" => parse_codex(&run(&["codex", "debug", "models"])?),
         "opencode" => Ok(parse_opencode(&run(&["opencode", "models"])?)),
         "agy" => {
-            // `Config::load` logs through tracing to stderr, which is the TUI
-            // screen when this runs inside `shunt tui`.
+            // `Config::load` logs through tracing to stderr, which a program
+            // calling `shunt model-prefs` reads for the error line.
             let config = tracing::subscriber::with_default(
                 tracing::subscriber::NoSubscriber::default(),
                 || crate::config::Config::load(config),

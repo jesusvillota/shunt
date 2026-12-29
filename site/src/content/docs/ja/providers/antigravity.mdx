@@ -261,7 +261,7 @@ Gemini モデルは一つのクォータプールを共有し、Claude と GPT �
 クールダウンはメモリにのみ保存され、ゲートウェイを再起動すると消去されます。
 認証と通信の失敗は引き続きアカウント全体に影響します。
 
-**利用規約によるブロック。** Google が `403 This service has been disabled in this account for violation of Terms of Service` を返すと、shunt はそのアカウントをブロックし、別のアカウントでリクエストを処理します。ブロックされたアカウントにはリクエストもクォータ照会も送らず、`shunt pool` と `shunt tui` ではブロック済みと表示します。ブロックは再起動後も残ります。認証情報の隣にある `<name>.blocked` ファイルがその記録です。Google に異議を申し立てたうえで、再ログインする（`shunt login antigravity --name <name>`）か、ファイルを削除してください。
+**利用規約によるブロック。** Google が `403 This service has been disabled in this account for violation of Terms of Service` を返すと、shunt はそのアカウントをブロックし、別のアカウントでリクエストを処理します。ブロックされたアカウントにはリクエストもクォータ照会も送らず、`shunt pool` ではブロック済みと表示します。ブロックは再起動後も残ります。認証情報の隣にある `<name>.blocked` ファイルがその記録です。Google に異議を申し立てたうえで、再ログインする（`shunt login antigravity --name <name>`）か、ファイルを削除してください。
 
 プロジェクト検出に失敗したアカウントは、再ログインしない限り 1 時間は再試行しません。
 

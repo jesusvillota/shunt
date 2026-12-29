@@ -73,7 +73,7 @@ pub fn until(reset: u64, now: u64) -> String {
     }
 }
 
-/// Shared with the TUI: preserve upstream labels, percentages and reset text.
+/// Preserve upstream labels, percentages and reset text.
 pub(crate) fn quota_parts(bucket: &QuotaBucketDto, now: u64) -> (String, String) {
     let value = bucket
         .remaining

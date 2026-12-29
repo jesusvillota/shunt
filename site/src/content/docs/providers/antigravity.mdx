@@ -266,7 +266,7 @@ message, otherwise 60 seconds. Reset delays are not capped at one hour; weekly e
 excluded until its reported reset. These cooldowns are held in memory and clear on gateway restart.
 Authentication and transport failures still affect the whole account.
 
-**Terms of Service block.** When Google answers `403 This service has been disabled in this account for violation of Terms of Service`, shunt blocks that account and serves the request with another one. The account gets no more requests or quota polls, and `shunt pool` and `shunt tui` show it as blocked. The block survives restarts: it is the file `<name>.blocked` beside the account's credential. Appeal to Google, then sign the account in again (`shunt login antigravity --name <name>`) or delete the file.
+**Terms of Service block.** When Google answers `403 This service has been disabled in this account for violation of Terms of Service`, shunt blocks that account and serves the request with another one. The account gets no more requests or quota polls, and `shunt pool` shows it as blocked. The block survives restarts: it is the file `<name>.blocked` beside the account's credential. Appeal to Google, then sign the account in again (`shunt login antigravity --name <name>`) or delete the file.
 
 A failed project discovery for an account is not repeated for an hour, unless the account is signed in again.
 

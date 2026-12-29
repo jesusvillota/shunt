@@ -101,43 +101,29 @@ curl -X PATCH "$SHUNT_URL/admin/api/pool" \
 
 Like `sort_by_reset`, the runtime toggle overrides the config file's value until cleared or the process restarts; send `null` to clear it explicitly, and omitting the field is a no-op. Add `"provider": "<name>"` to the body to set the override for that provider only; it wins over the process-wide value. An unknown provider name returns `404` and changes nothing. `GET /admin/api/pool` reports the effective value as a top-level `sort_by_weekly_reset` boolean (and per provider, on each provider object), and the setting is likewise inert while `[server.pool]` itself is absent.
 
-## Terminal ranking cycle
+## Custom ranking
 
-Antigravity accounts in Antigravity accounts in `shunt tui` use one row per account. The quota columns
-are `Gemini · weekly` and `Claude + GPT · weekly`. They always start at the same
-positions as the other providers' 5h and 7d columns, at any window width.
-Bars and percentages show **used** quota (`used = 1 - remaining`). Bars turn
-yellow at 70% used and red at 90%. An exhausted family shows a red full bar
-and `100%`. When every reported family window is exhausted, the State column
-shows red `exhausted`. Paused, disabled, and other blocking states keep their labels.
+A custom order is a strict waterfall for new conversations: each account's `priority` in `shunt.toml`, `1` first. `PUT` saves an order that lists every account of the provider once; `DELETE` removes the priorities and returns to balanced selection.
 
-The TUI reads `quota_buckets` from `GET /admin/api/pool`. Missing or unknown
-readings show a dim `—`, never `0%`. Missing or invalid reset times have no
-countdown. Weekly-only replies stay weekly-only. Any further reported window (a 5h
-window or a third family) appears as a labelled cell after Plan, aligned, only
-when the whole cell fits; otherwise it is omitted. Reset countdowns are never
-cut: they shrink to the largest unit (`2d`) or disappear. Columns keep fixed
-offsets like Claude and Codex: a narrow terminal clips the right side instead of
-moving or dropping columns. Rows never wrap. Clicking the account row
-selects it; column headings do not select an account. Claude and Codex keep
-their existing usage bars and resets.
-
-In `shunt tui` (built with `--features tui`), select a provider header or one of its accounts and press `m`. With at least two accounts, the cycle is **custom order → balanced → weekly reset → custom order**:
-
-- **Custom order → balanced** removes that provider's priorities from `shunt.toml` and sends `{"provider": "<name>", "sort_by_weekly_reset": false}` to the pool API.
-- **Balanced → weekly reset** sends `{"provider": "<name>", "sort_by_weekly_reset": true}` without editing the config.
-- **Weekly reset → custom order** saves the current displayed order as priorities `1, 2, 3…` for that provider. That provider's weekly-reset flag stays enabled.
-
-The weekly-reset switch affects **only the selected provider**. Custom priorities take precedence, so that provider still shows `custom order`. Returning to balanced disables weekly reset for that provider and leaves `sort_by_reset` unchanged. Both runtime overrides end when cleared or when the gateway restarts; custom priorities survive restarts. The TUI never writes `[server.pool]`. If the config edit succeeds but the API call fails, the TUI reports the partial change and refreshes the live state.
-
-Weekly reset requires `[server.pool]` and a gateway that supports `sort_by_weekly_reset`. The TUI reports an inactive setting if the effective value stays false.
+```bash
+echo '{"order":["work","home"]}' | shunt admin PUT /providers/anthropic/ranking --body-stdin
+shunt admin DELETE /providers/anthropic/ranking
+```
 
 ## Choosing which models `goal` and `/delegate-cli` use
 
-In `shunt tui`, press `M` to open the Models dialog. It has one tab each for `codex`, `opencode` and `agy`, and lists the models those CLIs offer right now. `Space` switches the highlighted model on or off, `Tab` changes platform, and `f` turns the filter on or off.
+`shunt model-prefs` switches codex, opencode and agy models on or off. While the filter is on, the `goal` tool and `/delegate-cli` see only the models that are on (they read them with `shunt models --json`); `goal` refuses a route that names a model that is off. By default the newest version of each model family is on. Your changes are stored as overrides in `~/.shunt/models.json`. Switching a Codex model also runs `shunt sync-routes`.
 
-While the filter is on, the `goal` tool and `/delegate-cli` see only the models that are on, and `goal` refuses a route that names a model that is off. By default the newest version of each model family is on: `gpt-6.1-sol` is on and `gpt-6-sol` is off. Your choices are saved in `~/.shunt/models.json`. The TUI runs `shunt sync-routes` after a Codex selection changes. The command points each Codex alias route at the newest model that is on and updates the version in its matching picker label. `shunt models` prints the same list in a shell. Press `r` on the `opencode` tab to rerank the free models with a headless agent; the validated order and its `ranked_at` time are saved in that same file, and `shunt models opencode` prints a `rank` number.
+```bash
+shunt model-prefs show
+shunt model-prefs set codex gpt-6.1-sol off
+shunt model-prefs filter on
+shunt model-prefs ranker codex --model gpt-6-sol --effort high
+shunt model-prefs rerank
+```
 
-Press `s` in the Models dialog to select the ranker platform, model and effort. Arrow keys select; Enter continues and saves at the final step. Esc cancels. The `opencode` tab shows `platform · model · effort` (`default` uses CLI defaults). Models come from the catalog; Codex includes each model's supported effort levels. Claude offers the latest `sonnet`, `opus` and `haiku` aliases. The choice is saved as `"ranker": {"platform": "codex", "model": "gpt-6-sol", "effort": "high"}` in `~/.shunt/models.json`. Model and effort are optional. Legacy strings such as `"ranker": "claude"` keep the previous command and stay strings until you change the ranker. Claude and AGY pass `--model` and `--effort`; Codex passes `-m` and `-c 'model_reasoning_effort="high"'`. OpenCode passes `-m`; effort is ignored because the installed CLI has no effort flag. AGY still uses `claude -p` and its existing Antigravity default model unless overridden. `chatgptweb` is refused because shunt cannot start its browser session.
+`show` also reports each OpenCode free model's status (`reachable`, `rate limited` or `unknown`), read from this machine's `~/.local/share/opencode/log/opencode.log`.
 
-The OpenCode rerank asks the agent for one best-first order: `{"order": ["opencode/<id>", ...]}`. The prompt includes the live model ids and the exact text from `~/.shunt/opencode-rank-criteria.md`. This file accepts any plain text. The default asks for agentic coding in real repositories: reading code, editing files, running tools and tests, and following instructions. It also asks for current benchmarks, especially agentic-coding benchmarks. Shunt drops unknown ids, removes duplicates, and appends missing live ids in catalog order. The dialog shows rank numbers and `ranked_at`. `shunt models opencode --json` includes `rank`; `opencode_rank` stores only `ranked_at` and `order`. Old `scores` data is ignored on load and dropped on the next save. Invalid JSON, a timeout, or a missing `order` array keeps the old ranking and shows the error. A missing criteria file gets the default text. Files byte-identical to the TASK-004 or TASK-006 defaults are rewritten once; edited files stay unchanged.
+`ranker` chooses the platform, model and effort that rank the OpenCode models (`claude` by default), saved as the `ranker` key of `~/.shunt/models.json`. `ranker-models <platform>` lists the choices. Claude and AGY pass `--model` and `--effort`; Codex passes `-m` and `-c 'model_reasoning_effort="high"'`; OpenCode takes a model only. `chatgptweb` is refused because shunt cannot start its browser session.
+
+The OpenCode rerank asks the agent for one best-first order: `{"order": ["opencode/<id>", ...]}`. The prompt includes the live model ids and the exact text from `~/.shunt/opencode-rank-criteria.md`. This file accepts any plain text. The default asks for agentic coding in real repositories: reading code, editing files, running tools and tests, and following instructions. It also asks for current benchmarks, especially agentic-coding benchmarks. Shunt drops unknown ids, removes duplicates, and appends missing live ids in catalog order. `shunt models opencode --json` includes `rank`; `opencode_rank` stores only `ranked_at` and `order`. Old `scores` data is ignored on load and dropped on the next save. Invalid JSON, a timeout, or a missing `order` array keeps the old ranking and shows the error. A missing criteria file gets the default text. Files byte-identical to the TASK-004 or TASK-006 defaults are rewritten once; edited files stay unchanged.

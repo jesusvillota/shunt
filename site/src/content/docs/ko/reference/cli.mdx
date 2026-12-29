@@ -5,7 +5,7 @@ description: shunt 커맨드 라인 — run, check, init, add, import, token, ga
 
 ## `shunt pool`
 
-`GET /admin/api/pool`의 스냅샷을 한 번 출력합니다. 읽기 전용 명령으로 기본 빌드에 포함되며 `tui` 기능이 필요 없습니다. read 등급 관리자 토큰이면 충분합니다.
+`GET /admin/api/pool`의 스냅샷을 한 번 출력합니다. 읽기 전용 명령으로 기본 빌드에 포함되며 read 등급 관리자 토큰이면 충분합니다.
 
 ```bash
 shunt pool --config /path/to/shunt.toml
@@ -37,7 +37,7 @@ shunt client clear goal-y
 
 `clear`는 클라이언트의 테이블을 삭제하여 다시 모든 계정을 쓰게 합니다. `--provider <name>`(반복 가능)을 주면 그 공급자의 고정만 삭제합니다. 토큰은 등록된 채로 남습니다.
 
-`shunt.toml`을 편집하는 명령(`shunt client`, `shunt admin`, `shunt tui`, `shunt sync-routes`)은 게이트웨이가 로드를 거부할 파일을 저장하지 않으며, 이유를 알리고 실패합니다. 파일이 이미 로드되지 않는 상태라면 게이트웨이가 이전 설정으로 실행 중이라고 알립니다. 이 검사는 편집하는 프로세스의 환경을 읽으므로 `${VAR}` 참조는 그 환경에서도 해석되어야 합니다.
+`shunt.toml`을 편집하는 명령(`shunt client`, `shunt admin`, `shunt sync-routes`)은 게이트웨이가 로드를 거부할 파일을 저장하지 않으며, 이유를 알리고 실패합니다. 파일이 이미 로드되지 않는 상태라면 게이트웨이가 이전 설정으로 실행 중이라고 알립니다. 이 검사는 편집하는 프로세스의 환경을 읽으므로 `${VAR}` 참조는 그 환경에서도 해석되어야 합니다.
 
 `show`는 고정 내용과 `tokens_file`에 해당 클라이언트의 토큰이 있는지를 출력합니다. `--json`은 `{"name", "accounts", "token_registered"}`를 출력합니다.
 
@@ -50,7 +50,7 @@ shunt models
 shunt models codex --json
 ```
 
-`--json`은 `{"filter": true, "platforms": {"codex": {"models": [{"id": "gpt-6.1-sol", "active": true, "reason": "default"}], "error": null}}}` 형태로 출력합니다. 도구는 `filter`가 `true`인 동안에만 `"active": false` 모델을 숨깁니다. 목록을 읽지 못한 플랫폼에는 `error`가 있고 모델은 없습니다. 켜짐/꺼짐 상태는 `shunt tui`(`M` 키)가 편집하는 `~/.shunt/models.json`에 저장되며 `goal` 도구와 `/delegate-cli`만 사용합니다. 순위가 저장되어 있으면 `opencode` 모델에 `rank` 번호도 붙고, opencode 목록은 순위 순서로 출력됩니다.
+`--json`은 `{"filter": true, "platforms": {"codex": {"models": [{"id": "gpt-6.1-sol", "active": true, "reason": "default"}], "error": null}}}` 형태로 출력합니다. 도구는 `filter`가 `true`인 동안에만 `"active": false` 모델을 숨깁니다. 목록을 읽지 못한 플랫폼에는 `error`가 있고 모델은 없습니다. 켜짐/꺼짐 상태는 `~/.shunt/models.json`에 저장되고 `shunt model-prefs`로 바꾸며 `goal` 도구와 `/delegate-cli`만 사용합니다. 순위가 저장되어 있으면 `opencode` 모델에 `rank` 번호도 붙고, opencode 목록은 순위 순서로 출력됩니다.
 
 ## `shunt admin`
 
@@ -74,6 +74,8 @@ shunt model-prefs ranker codex --model gpt-6-sol --effort high
 shunt model-prefs rerank
 ```
 
+`show`는 이 머신의 `~/.local/share/opencode/log/opencode.log`에서 읽은 각 OpenCode 무료 모델의 상태(`reachable`, `rate limited`, `unknown`)도 알려 줍니다. 자세한 내용은 [계정 풀 제어](/ko/guides/pool-account-controls/)를 참고하세요.
+
 ## `shunt sync-routes`
 
 각 Codex 별칭을 `shunt models codex`에서 켜진 가장 최신 모델로 연결합니다. 별칭은 `provider = "codex"`와 `upstream_model`이 있는 `[[routes]]` 항목입니다(예: `codex-sol` → `gpt-6.1-sol`). `upstream_model`을 바꿀 때, 기존 GPT 버전과 계열이 표시된 해당 `[[models]]` 선택기 레이블의 버전도 갱신합니다. 주석은 유지되며 경로를 추가하거나 삭제하지 않습니다. 계열에 켜진 모델이 없을 때, 카탈로그가 별칭의 모델을 없애 더 오래된 모델만 남았을 때, 새 모델이 네이티브 `tool_search` 목록에 없을 때는 경고를 출력하고 해당 별칭을 그대로 둡니다. 모델 목록이 비어 있으면 아무것도 쓰지 않습니다.
@@ -83,7 +85,7 @@ shunt sync-routes --dry-run
 shunt sync-routes
 ```
 
-로그인 셸에서 실행하세요(`codex debug models`를 호출합니다). `shunt tui`는 codex 모델을 전환한 뒤 이 명령을 실행합니다. 모델 목록은 설치된 `codex`에 내장된 카탈로그이므로 새 모델은 `codex`를 업그레이드한 뒤에 나타납니다. shunt는 고정된 Codex 클라이언트 신원을 보내므로, 별칭을 옮기기 전에 그 신원으로 새 모델을 게이트웨이를 통해 한 번 실행하고 Codex가 받아들일 때만 옮깁니다. Codex가 거부하거나 테스트를 실행할 수 없으면(할당량 소진, 게이트웨이 중지) 별칭은 그대로 두고 다음 실행에서 다시 시도합니다. 테스트에는 `[server.codex_endpoint]` 활성화와 실행 중인 게이트웨이가 필요합니다. [Codex 설정](https://github.com/jesusvillota/shunt/blob/main/docs/codex-configuration.md)을 참고하세요.
+로그인 셸에서 실행하세요(`codex debug models`를 호출합니다). `shunt model-prefs set`은 codex 모델을 전환한 뒤 이 명령을 실행합니다. 모델 목록은 설치된 `codex`에 내장된 카탈로그이므로 새 모델은 `codex`를 업그레이드한 뒤에 나타납니다. shunt는 고정된 Codex 클라이언트 신원을 보내므로, 별칭을 옮기기 전에 그 신원으로 새 모델을 게이트웨이를 통해 한 번 실행하고 Codex가 받아들일 때만 옮깁니다. Codex가 거부하거나 테스트를 실행할 수 없으면(할당량 소진, 게이트웨이 중지) 별칭은 그대로 두고 다음 실행에서 다시 시도합니다. 테스트에는 `[server.codex_endpoint]` 활성화와 실행 중인 게이트웨이가 필요합니다. [Codex 설정](https://github.com/jesusvillota/shunt/blob/main/docs/codex-configuration.md)을 참고하세요.
 
 ## `shunt import opencodex`
 
@@ -115,32 +117,6 @@ shunt run --config /path/to/shunt.toml
 `--config` 없이 shunt는 `./shunt.toml` → `~/.config/shunt/shunt.toml` → `$HOMEBREW_PREFIX/etc/shunt.toml` 순서로 검색합니다; `--config`를 사용하면 파일이 없는 것은 오류입니다. [구성](/ko/guides/configuration/)을 참고하세요.
 
 Homebrew로 설치했다면 백그라운드 서비스로 실행할 수도 있습니다: `brew services start shunt`. 자세한 내용은 [설치](/ko/getting-started/installation/#백그라운드-서비스로-실행하기)를 참고하세요.
-
-## `shunt tui`
-
-관리되는 계정 풀을 실시간으로 보여 주는 터미널 모니터를 엽니다. 실행 중인 게이트웨이의 Admin API를 폴링하므로 표시되는 행과 할당량 상태는 스케줄러가 실제로 사용하는 상태와 같습니다.
-
-```bash
-shunt tui --config /path/to/shunt.toml
-```
-
-화살표 키 또는 `j`/`k`로 행을 선택합니다. `a`를 누르면 계정을 추가할 수 있습니다. 계정이 선택된 상태에서 `d`를 누르면 삭제 확인 대화상자가 열리며, `y`를 눌러야만 삭제됩니다. `n` 또는 `Esc`는 취소하고, 확인 창이 열린 동안 다른 키는 아무 동작도 하지 않습니다.
-
-삭제는 Admin API를 통해 관리되는 Claude, Codex 또는 Antigravity 자격 증명을 제거하고, 안전하게 편집할 수 있을 때 `shunt.toml`의 명시적 풀 항목도 제거합니다. TUI는 삭제 전에 설정 정리를 드라이런합니다. 예를 들어 마지막으로 명시된 계정을 지우면 빈 목록이 "저장된 모든 계정을 스캔"한다는 의미로 바뀌므로 그런 삭제는 거부합니다. 같은 안전 검사 때문에 YAML 설정이나 `[[upstreams]]`로 정의된 공급자에서는 삭제할 수 없습니다.
-
-계정이 다시 로그인해야 하는 상태이면 해당 행을 선택하고 `r`을 눌러 같은 이름으로 다시 로그인합니다. `shunt.toml` 항목, 클라이언트 고정(pin), 우선순위가 그대로 유지되므로 삭제 후 다시 추가할 필요가 없습니다. 삭제는 `shunt.toml`을 먼저 수정하고 자격 증명을 마지막에 지웁니다. 어떤 클라이언트가 해당 계정 하나에만 고정되어 있으면 빈 고정은 유효하지 않으므로 해당 공급자의 고정을 제거하며, 그 클라이언트는 공급자의 모든 계정을 사용할 수 있게 됩니다. 상태 줄에 해당 클라이언트 이름이 표시됩니다. 다른 클라이언트의 고정 목록에서는 삭제된 이름이 제거됩니다.
-
-일시 중지와 공급자 on/off는 런타임에만 적용됩니다. 순위 변경과 명시적 계정 구성 변경은 TOML 설정에 저장되고 핫 리로드로 반영됩니다. 공급자 숨기기(`h`)와 섹션 순서 변경(헤더에서 `Shift+↑/↓`)은 터미널 로컬 표시 설정으로 `~/.shunt/top.json`에 저장되며 라우팅에는 영향을 주지 않습니다.
-
-`M`을 누르면 Models 대화상자가 열리며, `goal` 도구와 `/delegate-cli`가 사용할 codex·opencode·agy 모델을 켜고 끌 수 있습니다. codex 모델 변경을 저장하면 `shunt sync-routes`도 실행되며, 그 외 게이트웨이 라우팅은 바뀌지 않습니다. `opencode` 탭에서는 이 머신의 `~/.local/share/opencode/log/opencode.log`에서 읽은 각 무료 모델의 상태(`reachable`, `rate limited`(오류 경과 시간 포함), `unknown`)도 보여 줍니다. 상태는 로컬 전용이며 약 10초마다 갱신됩니다. 같은 탭에서 `r`을 누르면 헤드리스 에이전트로 무료 모델의 순위를 다시 매깁니다(`~/.shunt/models.json`의 `ranker` 키, 기본값 `claude`). 검증된 순서는 그 파일에 저장되고 순위 번호와 `ranked_at` 시간과 함께 표시됩니다.
-
-Models 대화상자에서 `s`를 눌러 순위 에이전트의 플랫폼, 모델, 추론 노력 수준을 선택합니다. 방향키로 선택하고 Enter로 다음 단계로 이동합니다. 마지막 단계에서 Enter를 누르면 저장되며 Esc는 취소합니다. `opencode` 탭은 `platform · model · effort`를 표시합니다(`default`는 CLI 기본값). 모델은 카탈로그에서 가져오며 Codex는 모델별 지원 노력 수준을 표시합니다. Claude는 최신 `sonnet`, `opus`, `haiku` 별칭을 제공합니다. 선택은 `~/.shunt/models.json`에 `"ranker": {"platform": "codex", "model": "gpt-6-sol", "effort": "high"}`로 저장됩니다. 모델과 노력 수준은 생략할 수 있습니다. 기존 `"ranker": "claude"` 문자열은 이전 명령을 그대로 실행하며 순위 에이전트를 바꿀 때까지 문자열로 유지됩니다. Claude와 AGY는 `--model`, `--effort`를 전달하고 Codex는 `-m`, `-c 'model_reasoning_effort="high"'`를 전달합니다. OpenCode는 `-m`을 전달하지만 설치된 CLI에 노력 플래그가 없어 effort는 무시됩니다. AGY는 모델을 지정하지 않으면 기존 Antigravity 기본 모델과 `claude -p`를 계속 사용합니다. `chatgptweb`은 shunt가 브라우저 세션을 시작할 수 없어 거부됩니다.
-
-OpenCode 순위 에이전트는 가장 좋은 모델부터 나열한 순서 하나를 반환합니다: `{"order": ["opencode/<id>", ...]}`. 프롬프트에는 현재 모델 ID와 `~/.shunt/opencode-rank-criteria.md`의 원문이 포함됩니다. 이 파일에는 자유로운 일반 텍스트를 쓸 수 있습니다. 기본 기준은 실제 저장소에서의 에이전트 코딩입니다: 코드 읽기, 파일 수정, 도구와 테스트 실행, 지시 준수. 최신 벤치마크, 특히 에이전트 코딩 벤치마크도 찾도록 요청합니다. Shunt는 알 수 없는 ID와 중복을 제거하고 빠진 현재 ID를 목록 순서대로 끝에 추가합니다. 대화상자는 순위와 `ranked_at`을 표시합니다. `shunt models opencode --json`은 `rank`를 포함하며, `opencode_rank`는 `ranked_at`과 `order`만 저장합니다. 이전 `scores` 데이터는 읽을 때 무시하고 다음 저장 때 제거합니다. 잘못된 JSON, 시간 초과, `order` 배열 누락 시 이전 순위를 유지하고 오류를 표시합니다. 기준 파일이 없으면 기본 텍스트를 만듭니다. TASK-004 또는 TASK-006 기본값과 바이트 단위로 같은 파일만 한 번 갱신하며 수정된 파일은 유지합니다.
-
-같은 대화상자를 바로 열려면 `shunt tui --models-only [--config PATH]`를 실행하세요. 현재 터미널을 사용하며 계정 조회와 관리자 토큰이 필요 없습니다. Esc 또는 q를 누르면 닫힙니다. 다른 터미널 앱에서 실행할 때는 자체 터미널 UI를 일시 중지하고 Shunt에 표준 입력과 출력을 상속한 뒤, Shunt가 종료되면 UI를 재개하세요. Shunt는 진행 중인 모델 변경을 마친 뒤 종료합니다.
-
-다른 CLI 클라이언트는 `shunt tui --commands-v1`로 JSON Lines를 통해 계정과 공급자를 제어할 수 있습니다. [프로토콜과 예제(영문)](https://github.com/jesusvillota/shunt/blob/main/docs/pool-tui.md#account-commands-for-other-clients)를 참고하세요.
 
 ## `shunt check`
 

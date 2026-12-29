@@ -1,4 +1,4 @@
-//! Format-preserving edits of `shunt.toml` for the admin API and the monitor.
+//! Format-preserving edits of `shunt.toml` for the admin API.
 //!
 //! They change three things in the file: which accounts a provider's pool
 //! contains, each account's `priority` (the explicit 1/2/3 ranking), and its
@@ -18,10 +18,6 @@ use anyhow::{anyhow, bail, Context};
 use toml_edit::{value, ArrayOfTables, DocumentMut, Item, Table, TableLike, Value};
 
 use crate::config::{Config, ConfigFormat};
-
-/// The default selection priority; an account with no `priority` key sits here.
-#[cfg(feature = "tui")]
-pub const DEFAULT_PRIORITY: u32 = 100;
 
 /// The config file to edit: `--config`, or the first one the gateway's own
 /// loader would find. Only TOML is supported.
@@ -678,7 +674,7 @@ auth = "chatgpt_oauth"
 
     #[test]
     fn apply_writes_atomically_and_skips_unchanged_files() {
-        let dir = std::env::temp_dir().join(format!("shunt-tui-edit-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("shunt-config-edit-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("shunt.toml");
         std::fs::write(&path, AOT).unwrap();

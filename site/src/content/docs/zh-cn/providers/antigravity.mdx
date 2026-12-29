@@ -227,7 +227,7 @@ Gemini 模型共享一个配额池，Claude 和 GPT 模型共享另一个配额�
 冷却不再限制为一小时，因此周配额耗尽后会持续排除到报告的重置时间。
 冷却仅保存在内存中，网关重启后清除。认证和传输失败仍影响整个账号。
 
-**服务条款封禁。** 当 Google 返回 `403 This service has been disabled in this account for violation of Terms of Service` 时，shunt 会封禁该账号，并用另一个账号处理请求。被封禁的账号不再收到任何请求或配额查询，`shunt pool` 和 `shunt tui` 会将其显示为已封禁。封禁在重启后仍然有效：记录是该账号凭据旁的 `<name>.blocked` 文件。请先向 Google 申诉，然后重新登录该账号（`shunt login antigravity --name <name>`）或删除该文件。
+**服务条款封禁。** 当 Google 返回 `403 This service has been disabled in this account for violation of Terms of Service` 时，shunt 会封禁该账号，并用另一个账号处理请求。被封禁的账号不再收到任何请求或配额查询，`shunt pool` 会将其显示为已封禁。封禁在重启后仍然有效：记录是该账号凭据旁的 `<name>.blocked` 文件。请先向 Google 申诉，然后重新登录该账号（`shunt login antigravity --name <name>`）或删除该文件。
 
 项目发现失败的账号在一小时内不会重试，除非重新登录。
 
