@@ -111,7 +111,7 @@ const ADMIN_PATHS: [(&str, &str); 26] = [
     ("/admin/api/providers/{provider}/ranking", "PUT,DELETE"),
     (
         "/admin/api/providers/{provider}/accounts/{name}",
-        "PUT,DELETE",
+        "PUT,PATCH,DELETE",
     ),
     ("/admin/api/accounts/claude", "POST"),
     ("/admin/api/accounts/claude/{name}/complete", "POST"),

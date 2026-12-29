@@ -31,8 +31,8 @@ use crate::{
 
 use super::{
     authenticate, bad_gateway, bad_request, check_csrf, cleanup_reprovisioned_pool_health,
-    forget_pool_health_if_absent, internal, json_secure, not_found, remaining_account_identities,
-    require_write,
+    forget_pool_health_if_absent, internal, json_secure, not_found, refuse_stopped,
+    remaining_account_identities, require_write,
     session::{PendingAttempt, PendingKind, COMPLETION_EXCHANGE_TIMEOUT},
     too_many_requests, unauthorized,
 };
@@ -93,6 +93,9 @@ pub(super) async fn add_antigravity_account(
     if antigravity_store::validate_account_name(&body.name).is_err() {
         return bad_request("account name must match [a-z0-9-]+");
     }
+    if let Some(response) = refuse_stopped(&state, AuthMode::AntigravityOauth, &body.name) {
+        return response;
+    }
     let pkce = generate_pkce();
     let authorize_url =
         antigravity_login::build_auth_url(&pkce.challenge, &pkce.state, REDIRECT_URI);
@@ -136,6 +139,9 @@ pub(super) async fn complete_antigravity_account(
     };
     if antigravity_store::validate_account_name(&name).is_err() {
         return bad_request("account name must match [a-z0-9-]+");
+    }
+    if let Some(response) = refuse_stopped(&state, AuthMode::AntigravityOauth, &name) {
+        return response;
     }
     let key = antigravity_pending_key(&name);
     // Held for the rest of the handler; see `PendingStore::lock_completion` for
@@ -335,6 +341,9 @@ pub(super) async fn refresh_antigravity_account(
     }
     if antigravity_store::validate_account_name(&name).is_err() {
         return bad_request("account name must match [a-z0-9-]+");
+    }
+    if let Some(response) = refuse_stopped(&state, AuthMode::AntigravityOauth, &name) {
+        return response;
     }
     let token_name = name.clone();
     let access_token = match tokio::task::spawn_blocking(move || {

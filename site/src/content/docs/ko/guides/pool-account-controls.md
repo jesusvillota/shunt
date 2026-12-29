@@ -15,7 +15,7 @@ description: 개별 풀 계정을 일시 정지하고, 사용 가능한 계정�
 | :-- | :-- | :-- |
 | 설정 방법 | `shunt.toml`, 리로드 필요 | 관리자 대시보드 또는 `PATCH /admin/api/pool/{provider}/accounts/{account_ref}` |
 | 재시작 후 유지 | 예 | 아니오 |
-| 사용 사례 | 배포에서 계정을 영구적으로 제외 | 설정 왕복 없이 잠시 계정을 빼두는 임시 운영 개입 |
+| 사용 사례 | 다시 시작할 때까지 계정에 대한 모든 호출 중지 | 설정 왕복 없이 잠시 계정을 빼두는 임시 운영 개입 |
 
 대시보드에서: **Manage pool accounts → Managed pool health**를 열고 해당 계정 행의 **Pause**를 클릭합니다. 상태가 `paused`로 표시되며, **Resume**을 클릭하면 다시 복귀합니다. 두 버튼 모두 write 등급 관리자 세션이 필요합니다.
 
@@ -31,6 +31,18 @@ curl -X PATCH "$SHUNT_URL/admin/api/pool/anthropic/accounts/$ACCOUNT_REF" \
 ```
 
 재개하려면 `"paused": false`로 설정하세요. 전체 엔드포인트 참조는 [`PATCH /admin/api/pool/{provider}/accounts/{account_ref}`](/ko/reference/endpoints/)를 참고하세요.
+
+## 계정 중지
+
+프로바이더가 해당 계정에서 아무것도 받지 않아야 할 때 계정을 중지합니다. 중지된 계정(`disabled = true`)은 선택되지 않으며, shunt는 사용량 조회, 윈도 프라이밍, 토큰 갱신, 프로젝트 검색, 프로브, 플랜 조회 같은 백그라운드 호출도 하지 않습니다. 관리자 로그인 및 갱신 경로는 `409`를 반환합니다. 설정은 `shunt.toml`에 저장되므로 재시작 후에도 유지됩니다.
+
+```bash
+echo '{"disabled":true}' | shunt admin PATCH /providers/antigravity/accounts/work --body-stdin
+```
+
+다시 시작하려면 `{"disabled":false}`를 보냅니다. 로그인 저장소를 공유하는 프로바이더(같은 `auth`)도 이름이 같은 계정을 중지된 것으로 처리합니다. 게이트웨이가 파일을 다시 읽으면(보통 1초 이내) 적용되며, 이미 진행 중인 요청이나 조회는 끝까지 실행됩니다. 수동 명령인 `shunt login`은 차단되지 않습니다. 프로바이더에 계정 목록이 없었다면 중지할 때 모든 계정이 목록에 기록되므로, 이후에 로그인한 계정은 목록에 추가해야 합니다.
+
+`shunt pool --json`에서 `disabled`는 중지, `tos_blocked`는 Google의 차단, `paused`는 런타임 일시 정지를 뜻하며 서로 독립적입니다.
 
 ## 가장 빨리 리셋되는 순서로 정렬하기
 

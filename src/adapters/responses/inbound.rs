@@ -90,6 +90,7 @@ pub(crate) async fn forward_codex_inbound(
         "codex",
         &provider.accounts,
         &provider.account_scope,
+        &provider.stopped_accounts,
         crate::accounts::StoreFamily::Chatgpt,
         auth::codex::store::default_accounts_dir(),
         auth::codex::store::scan_accounts,

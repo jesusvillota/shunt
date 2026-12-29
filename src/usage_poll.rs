@@ -135,6 +135,7 @@ async fn poll_all_with_probe(state: &AppState, agy_probe: &mut antigravity::usag
                     "Claude",
                     &provider.accounts,
                     &provider.account_scope,
+                    &provider.stopped_accounts,
                     crate::accounts::StoreFamily::Claude,
                     claude::store::default_accounts_dir(),
                     claude::store::scan_accounts,
@@ -149,6 +150,10 @@ async fn poll_all_with_probe(state: &AppState, agy_probe: &mut antigravity::usag
                 };
                 state.accounts.sync_enabled_accounts(name, &accounts);
                 for account in &accounts {
+                    // A stopped account gets no calls of any kind.
+                    if account.disabled {
+                        continue;
+                    }
                     let key = account_key(name, account);
                     if let Some(CachedUsage::Claude(snapshot)) = cached.get(&key) {
                         if applied.insert((key.clone(), name.clone())) {
@@ -194,6 +199,7 @@ async fn poll_all_with_probe(state: &AppState, agy_probe: &mut antigravity::usag
                     "Codex",
                     &provider.accounts,
                     &provider.account_scope,
+                    &provider.stopped_accounts,
                     crate::accounts::StoreFamily::Chatgpt,
                     codex::store::default_accounts_dir(),
                     codex::store::scan_accounts,
@@ -208,6 +214,9 @@ async fn poll_all_with_probe(state: &AppState, agy_probe: &mut antigravity::usag
                 };
                 state.accounts.sync_enabled_accounts(name, &accounts);
                 for account in &accounts {
+                    if account.disabled {
+                        continue;
+                    }
                     let key = account_key(name, account);
                     if let Some(CachedUsage::Codex(report)) = cached.get(&key) {
                         if applied.insert((key.clone(), name.clone())) {
@@ -270,6 +279,7 @@ async fn poll_all_with_probe(state: &AppState, agy_probe: &mut antigravity::usag
                     "Antigravity",
                     &provider.accounts,
                     &provider.account_scope,
+                    &provider.stopped_accounts,
                     crate::accounts::StoreFamily::Antigravity,
                     antigravity::store::default_accounts_dir(),
                     antigravity::store::scan_accounts,
@@ -284,10 +294,10 @@ async fn poll_all_with_probe(state: &AppState, agy_probe: &mut antigravity::usag
                 };
                 state.accounts.sync_enabled_accounts(name, &accounts);
                 for account in &accounts {
-                    // A blocked account gets no quota polls either.
+                    // A blocked or stopped account gets no quota polls either.
                     let blocked = antigravity::block::is_blocked(account);
                     state.accounts.set_tos_blocked(name, account, blocked);
-                    if blocked {
+                    if blocked || account.disabled {
                         continue;
                     }
                     let key = account_key(name, account);
@@ -1066,6 +1076,7 @@ mod tests {
                 count_tokens: CountTokens::default(),
                 accounts: vec![account.clone()],
                 account_scope: Vec::new(),
+                stopped_accounts: Vec::new(),
                 websocket: false,
                 tool_search: None,
                 request_compression: true,
@@ -1130,6 +1141,7 @@ mod tests {
                     count_tokens: CountTokens::default(),
                     accounts: vec![account.clone()],
                     account_scope: Vec::new(),
+                    stopped_accounts: Vec::new(),
                     websocket: false,
                     tool_search: None,
                     request_compression: true,
@@ -1202,6 +1214,7 @@ mod tests {
             count_tokens: CountTokens::default(),
             accounts: vec![account],
             account_scope: Vec::new(),
+            stopped_accounts: Vec::new(),
             websocket: false,
             tool_search: None,
             request_compression: true,
@@ -1394,6 +1407,7 @@ mod tests {
                 count_tokens: CountTokens::default(),
                 accounts: vec![first.clone(), second.clone(), third.clone()],
                 account_scope: Vec::new(),
+                stopped_accounts: Vec::new(),
                 websocket: false,
                 tool_search: None,
                 request_compression: true,
@@ -2850,6 +2864,7 @@ mod tests {
                 count_tokens: CountTokens::default(),
                 accounts: vec![claude_account.clone()],
                 account_scope: Vec::new(),
+                stopped_accounts: Vec::new(),
                 websocket: false,
                 tool_search: None,
                 request_compression: true,
@@ -3166,6 +3181,41 @@ mod tests {
             !snap[0].has_state,
             "an empty bucket list must not mark the account observed"
         );
+
+        let _ = std::fs::remove_file(creds);
+    }
+
+    #[tokio::test]
+    async fn poll_all_never_calls_for_an_account_an_alias_stopped() {
+        use crate::config::Config;
+        use wiremock::{matchers::any, Mock, MockServer, ResponseTemplate};
+
+        let creds = write_temp("agy-stopped", &antigravity_credential_json(Some("r")));
+        let server = MockServer::start().await;
+        Mock::given(any())
+            .respond_with(ResponseTemplate::new(200))
+            .expect(0)
+            .mount(&server)
+            .await;
+
+        // `agy-alias` lists the account as enabled; `antigravity` stopped it.
+        let mut config = Config::default();
+        let mut account = antigravity_account_with_credentials(&creds);
+        account.disabled = true;
+        let provider = config.providers.get_mut("antigravity").unwrap();
+        provider.accounts = vec![account.clone()];
+        let mut alias = provider.clone();
+        account.disabled = false;
+        alias.accounts = vec![account];
+        config.providers.insert("agy-alias".to_string(), alias);
+        let mut config = config.validate().unwrap();
+        // Validation pins Antigravity to Google's hosts, so point at the mock after it.
+        for name in ["antigravity", "agy-alias"] {
+            config.providers.get_mut(name).unwrap().base_url = server.uri();
+        }
+        let state = AppState::new(config, reqwest::Client::new()).unwrap();
+
+        poll_all(&state).await;
 
         let _ = std::fs::remove_file(creds);
     }

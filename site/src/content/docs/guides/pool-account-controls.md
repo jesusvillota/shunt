@@ -15,7 +15,7 @@ This is different from `disabled`:
 | :-- | :-- | :-- |
 | Set via | `shunt.toml`, reloaded | Admin dashboard or `PATCH /admin/api/pool/{provider}/accounts/{account_ref}` |
 | Survives a restart | Yes | No |
-| Use case | Permanently remove an account from the deployment | Temporary operator intervention — pull an account aside for a few minutes without a config round-trip |
+| Use case | Stop every call to an account until you start it again | Temporary operator intervention — pull an account aside for a few minutes without a config round-trip |
 
 From the dashboard: open **Manage pool accounts → Managed pool health**, and click **Pause** on the account's row. Its state shows as `paused`; click **Resume** to bring it back. Both buttons require a write-tier admin session.
 
@@ -31,6 +31,18 @@ curl -X PATCH "$SHUNT_URL/admin/api/pool/anthropic/accounts/$ACCOUNT_REF" \
 ```
 
 Set `"paused": false` to resume. See [`PATCH /admin/api/pool/{provider}/accounts/{account_ref}`](/reference/endpoints/) for the full endpoint reference.
+
+## Stopping an account
+
+Stop an account when the provider must receive nothing from it, for example after a Terms of Service block on a sibling account. A stopped account (`disabled = true`) is never selected, and shunt makes no background call for it: no usage poll, window priming, token refresh, project discovery, probe or plan lookup. The admin login and refresh routes answer `409` for it. The setting is saved in `shunt.toml`, so it survives a restart.
+
+```bash
+echo '{"disabled":true}' | shunt admin PATCH /providers/antigravity/accounts/work --body-stdin
+```
+
+Send `{"disabled":false}` to start it again. Providers that share the login store (same `auth`) treat the account as stopped too, matched by name. The stop applies once the gateway reloads the file, usually within a second; a request or poll already under way finishes. `shunt login` is a manual command and is not blocked. When the provider listed no accounts, stopping one first lists all of them, so later logins must be added to the list.
+
+In `shunt pool --json`, `disabled` means stopped, `tos_blocked` means Google blocked the account, and `paused` means a runtime pause. The three are independent.
 
 ## Ranking by soonest reset
 

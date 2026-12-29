@@ -1,8 +1,8 @@
 //! Format-preserving edits of `shunt.toml` for the admin API and the monitor.
 //!
-//! They change two things in the file: which accounts a provider's pool
-//! contains, and each account's `priority` (the explicit 1/2/3 ranking). Both
-//! are existing config keys, so nothing here invents a new one — the gateway's
+//! They change three things in the file: which accounts a provider's pool
+//! contains, each account's `priority` (the explicit 1/2/3 ranking), and its
+//! `disabled` (stopped) flag. All are existing config keys, so nothing here invents a new one — the gateway's
 //! own hot reload picks the edit up.
 //!
 //! Only the `[providers.<name>]` form is edited. A provider defined through
@@ -354,6 +354,72 @@ pub fn remove_from_client_pins(
     }
     let updated = doc.to_string();
     Ok(((updated != text).then_some(updated), narrowed, released))
+}
+
+/// Set `disabled = true` on `name`. A provider that lists no accounts pools
+/// the whole store, so every name in `pool_names` is listed first (as
+/// [`set_priorities`] does) rather than shrinking the pool to this one.
+pub fn stop_account(
+    text: &str,
+    provider: &str,
+    name: &str,
+    pool_names: &[String],
+) -> anyhow::Result<Option<String>> {
+    let mut doc = parse(text)?;
+    let table = provider_table(&mut doc, provider)?;
+    if table
+        .get("accounts")
+        .map(names_of)
+        .unwrap_or_default()
+        .is_empty()
+    {
+        for pooled in pool_names {
+            push_entry(table, pooled)?;
+        }
+    }
+    if !table
+        .get("accounts")
+        .map(names_of)
+        .unwrap_or_default()
+        .iter()
+        .any(|listed| listed == name)
+    {
+        push_entry(table, name)?;
+    }
+    let entry = entry_mut(accounts_item(table), name)
+        .ok_or_else(|| anyhow!("account {name:?} vanished from the config while editing"))?;
+    if entry.get("disabled").and_then(Item::as_bool) != Some(true) {
+        entry.insert("disabled", value(true));
+    }
+    let updated = doc.to_string();
+    Ok((updated != text).then_some(updated))
+}
+
+/// Drop `disabled` from `name` in `provider` and in every `aliases` provider
+/// that has a `[providers.*]` entry for it: any one of them keeps the account
+/// stopped. Aliases without such an entry are skipped.
+pub fn start_account(
+    text: &str,
+    provider: &str,
+    aliases: &[String],
+    name: &str,
+) -> anyhow::Result<Option<String>> {
+    let mut doc = parse(text)?;
+    for target in std::iter::once(provider).chain(aliases.iter().map(String::as_str)) {
+        let table = match provider_table(&mut doc, target) {
+            Ok(table) => table,
+            Err(error) if target == provider => return Err(error),
+            Err(_) => continue,
+        };
+        if let Some(entry) = table
+            .get_mut("accounts")
+            .and_then(|accounts| entry_mut(accounts, name))
+        {
+            entry.remove("disabled");
+        }
+    }
+    let updated = doc.to_string();
+    Ok((updated != text).then_some(updated))
 }
 
 /// Give every account in `ranks` the matching `priority`. If the provider
@@ -717,5 +783,24 @@ accounts.anthropic = ["a"]
             remove_from_client_pins("[providers.x]\n", "anthropic", "a").unwrap(),
             (None, Vec::new(), Vec::new())
         );
+    }
+
+    #[test]
+    fn stop_lists_the_whole_store_first_and_start_clears_every_alias() {
+        let scanned = "[providers.codex]\nauth = \"chatgpt_oauth\"\n";
+        let pool = vec!["a".to_string(), "b".to_string()];
+        let stopped = stop_account(scanned, "codex", "b", &pool).unwrap().unwrap();
+        assert_eq!(names(&stopped, "codex"), ["a", "b"]);
+        assert_eq!(stopped.matches("disabled = true").count(), 1);
+        assert_eq!(stop_account(&stopped, "codex", "b", &pool).unwrap(), None);
+
+        let both = format!(
+            "{stopped}\n[providers.other]\naccounts = [{{ name = \"b\", disabled = true }}]\n"
+        );
+        let started = start_account(&both, "codex", &["other".to_string()], "b")
+            .unwrap()
+            .unwrap();
+        assert!(!started.contains("disabled"), "{started}");
+        assert_eq!(names(&started, "codex"), ["a", "b"]);
     }
 }

@@ -1850,6 +1850,12 @@ pub struct ProviderConfig {
     /// empty store still falls back to `~/.codex/auth.json` as before.
     #[serde(skip)]
     pub account_scope: Vec<String>,
+    /// Store account names stopped (`disabled = true`) by any provider with the
+    /// same auth mode, so an alias of the account cannot keep calling it.
+    /// Derived by [`Config::validate`]. Limit: matched by name, so one login
+    /// stored under two names needs both stopped.
+    #[serde(skip)]
+    pub stopped_accounts: Vec<String>,
     /// Opt in to the Codex Responses WebSocket v2 transport for this provider
     /// (issue #32). Only honored for the ChatGPT/Codex backend; ignored for
     /// stock OpenAI/xAI upstreams, which have no v2 websocket endpoint. When on,
@@ -3296,6 +3302,7 @@ impl ProviderConfig {
             label,
             &self.accounts,
             &self.account_scope,
+            &self.stopped_accounts,
             family,
             dir,
             scan,
@@ -3316,6 +3323,7 @@ impl ProviderConfig {
             count_tokens: CountTokens::default(),
             accounts: Vec::new(),
             account_scope: Vec::new(),
+            stopped_accounts: Vec::new(),
             websocket: false,
             tool_search: None,
             request_compression: true,
@@ -3343,6 +3351,7 @@ impl ProviderConfig {
             count_tokens: CountTokens::default(),
             accounts: Vec::new(),
             account_scope: Vec::new(),
+            stopped_accounts: Vec::new(),
             websocket: false,
             tool_search: None,
             request_compression: true,
@@ -3370,6 +3379,7 @@ impl ProviderConfig {
             count_tokens: CountTokens::default(),
             accounts: Vec::new(),
             account_scope: Vec::new(),
+            stopped_accounts: Vec::new(),
             websocket: false,
             tool_search: None,
             request_compression: true,
@@ -3397,6 +3407,7 @@ impl ProviderConfig {
             count_tokens: CountTokens::default(),
             accounts: Vec::new(),
             account_scope: Vec::new(),
+            stopped_accounts: Vec::new(),
             websocket: false,
             tool_search: None,
             request_compression: true,
@@ -3446,6 +3457,7 @@ impl Default for Config {
                     count_tokens: CountTokens::default(),
                     accounts: Vec::new(),
                     account_scope: Vec::new(),
+                    stopped_accounts: Vec::new(),
                     websocket: false,
                     tool_search: None,
                     request_compression: true,
@@ -3521,6 +3533,7 @@ impl Default for Config {
                     count_tokens: CountTokens::default(),
                     accounts: Vec::new(),
                     account_scope: Vec::new(),
+                    stopped_accounts: Vec::new(),
                     websocket: false,
                     tool_search: None,
                     request_compression: true,
@@ -4115,8 +4128,31 @@ impl Config {
         Ok(())
     }
 
+    /// Fill [`ProviderConfig::stopped_accounts`].
+    fn mark_stopped_accounts(&mut self) {
+        let stopped: Vec<(AuthMode, String)> = self
+            .providers
+            .values()
+            .flat_map(|provider| {
+                provider
+                    .accounts
+                    .iter()
+                    .filter(|account| account.disabled)
+                    .map(|account| (provider.auth, account.name.clone()))
+            })
+            .collect();
+        for provider in self.providers.values_mut() {
+            provider.stopped_accounts = stopped
+                .iter()
+                .filter(|(auth, _)| *auth == provider.auth)
+                .map(|(_, name)| name.clone())
+                .collect();
+        }
+    }
+
     pub fn validate(mut self) -> Result<Self, ConfigError> {
         self.normalize_upstreams()?;
+        self.mark_stopped_accounts();
         // Runs after `normalize_upstreams` so it sees `self.providers` merged
         // from either declaration form ([[upstreams]] or [providers.*]).
         self.normalize_service_tiers()?;

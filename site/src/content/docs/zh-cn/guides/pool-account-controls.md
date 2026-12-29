@@ -15,7 +15,7 @@ description: 暂停单个账户池账户,并按配额最快重置的顺序对可
 | :-- | :-- | :-- |
 | 设置方式 | `shunt.toml`,需要重载 | 管理仪表盘或 `PATCH /admin/api/pool/{provider}/accounts/{account_ref}` |
 | 重启后是否保留 | 是 | 否 |
-| 使用场景 | 从部署中永久移除一个账户 | 无需往返配置文件,临时把某个账户挪开一会儿 |
+| 使用场景 | 在重新启用之前停止对该账户的所有调用 | 无需往返配置文件,临时把某个账户挪开一会儿 |
 
 在仪表盘中:打开 **Manage pool accounts → Managed pool health**,点击该账户行的 **Pause**。其状态会显示为 `paused`;点击 **Resume** 即可恢复。这两个按钮都需要 write 级别的管理会话。
 
@@ -31,6 +31,18 @@ curl -X PATCH "$SHUNT_URL/admin/api/pool/anthropic/accounts/$ACCOUNT_REF" \
 ```
 
 设置 `"paused": false` 即可恢复。完整端点参考见 [`PATCH /admin/api/pool/{provider}/accounts/{account_ref}`](/zh-cn/reference/endpoints/)。
+
+## 停用账户
+
+当提供方不应收到某个账户的任何调用时，停用该账户。已停用的账户（`disabled = true`）不会被选中，shunt 也不会为它发起后台调用：不轮询用量、不预热窗口、不刷新令牌、不发现项目、不探测、不查询套餐。管理 API 的登录和刷新路由返回 `409`。该设置保存在 `shunt.toml` 中，重启后仍然有效。
+
+```bash
+echo '{"disabled":true}' | shunt admin PATCH /providers/antigravity/accounts/work --body-stdin
+```
+
+发送 `{"disabled":false}` 重新启用。共享同一登录存储（相同 `auth`）的提供方也会把同名账户视为已停用。网关重新加载文件后生效（通常在一秒内）；正在进行的请求或轮询会执行完。手动命令 `shunt login` 不受限制。如果提供方原本没有列出账户，停用时会先列出全部账户，因此之后登录的账户需要手动加入列表。
+
+在 `shunt pool --json` 中，`disabled` 表示已停用，`tos_blocked` 表示被 Google 封禁，`paused` 表示运行时暂停，三者相互独立。
 
 ## 按最快重置排序
 

@@ -66,6 +66,7 @@ fn test_config(upstream_base_url: &str, api_key_env: &'static str) -> Config {
             upstream_ttfb_ms: None,
             accounts: Vec::new(),
             account_scope: Vec::new(),
+            stopped_accounts: Vec::new(),
             retry: shunt::config::RetryConfig::default(),
             workspace_roots: Vec::new(),
             sandbox: true,

@@ -316,6 +316,7 @@ pub(crate) async fn upstream_headers(
                 "Claude",
                 &provider.accounts,
                 &provider.account_scope,
+                &provider.stopped_accounts,
                 crate::accounts::StoreFamily::Claude,
                 claude::store::default_accounts_dir(),
                 claude::store::scan_accounts,

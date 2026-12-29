@@ -113,6 +113,91 @@ pub(super) async fn include_account(
     }
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct AccountBody {
+    /// `true` stops the account, `false` starts it again.
+    disabled: bool,
+}
+
+/// Stop or start one account. A stopped account gets no requests and no
+/// background calls once the gateway reloads the saved file.
+pub(super) async fn patch_account(
+    State(state): State<AppState>,
+    Path((provider, name)): Path<(String, String)>,
+    headers: HeaderMap,
+    body: Result<Json<AccountBody>, JsonRejection>,
+) -> Response {
+    let state = state.refreshed();
+    if let Some(response) = refuse(&state, &headers) {
+        return response;
+    }
+    let Ok(Json(AccountBody { disabled })) = body else {
+        return bad_request("invalid JSON body");
+    };
+    let Some(provider_cfg) = state.config.providers.get(&provider) else {
+        return not_found();
+    };
+    let accounts = match managed_pool_accounts(&provider, provider_cfg).await {
+        Ok(accounts) => accounts,
+        Err(response) => return response,
+    };
+    if !accounts.iter().any(|account| account.name == name) {
+        return not_found();
+    }
+    let pool: Vec<String> = if provider_cfg.account_scope.is_empty() {
+        accounts.into_iter().map(|account| account.name).collect()
+    } else {
+        Vec::new()
+    };
+    let auth = provider_cfg.auth;
+    let aliases: Vec<String> = state
+        .config
+        .providers
+        .iter()
+        .filter(|(other, cfg)| **other != provider && cfg.auth == auth)
+        .map(|(other, _)| other.clone())
+        .collect();
+    let config_path = state.admin_stores.config_path.get().cloned();
+    let (target, account, provider_name) = (provider.clone(), name.clone(), provider);
+    let result = edit(&state, move |text| {
+        let Some(path) = &config_path else {
+            anyhow::bail!("the gateway runs without a config file");
+        };
+        if disabled {
+            // The pool list comes from the running config; see `set_ranking`.
+            config_edit::check_loadable(path, text, text)?;
+            return Ok((
+                config_edit::stop_account(text, &target, &account, &pool)?,
+                (),
+            ));
+        }
+        let changed = config_edit::start_account(text, &target, &aliases, &account)?;
+        // An entry the editor cannot reach would leave the account stopped.
+        let after = crate::config::Config::load_text(path, changed.as_deref().unwrap_or(text))
+            .map_err(|_| anyhow::anyhow!("nothing saved: the edited config does not load"))?;
+        if after
+            .providers
+            .get(&target)
+            .is_some_and(|cfg| cfg.stopped_accounts.contains(&account))
+        {
+            anyhow::bail!(
+                "nothing saved: account {account:?} is also disabled by an [[upstreams]] entry or \
+                 environment override; change that by hand"
+            );
+        }
+        Ok((changed, ()))
+    })
+    .await;
+    match result {
+        Ok(()) => {
+            tracing::info!(provider = %provider_name, account = %name, disabled, "admin: account stop flag saved");
+            json_secure(json!({"ok": true, "disabled": disabled}))
+        }
+        Err(response) => response,
+    }
+}
+
 /// Take `name` out of the provider's list and out of client pins. The stored
 /// credential is deleted by the account-store route, which callers run after
 /// this one: this edit can be refused, and a credential cannot be restored.

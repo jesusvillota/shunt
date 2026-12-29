@@ -125,6 +125,7 @@ impl WindowPrimer {
                 label,
                 &provider.accounts,
                 &provider.account_scope,
+                &provider.stopped_accounts,
                 family,
                 dir,
                 scan,
@@ -145,12 +146,13 @@ impl WindowPrimer {
                 // A reset inside the window means it is already running (a
                 // reset a full window away reads as idle, as in
                 // [`running_reset`]), except right after a primer request,
-                // whose own headers may have put a reset there. Paused or
-                // relogin-pending accounts are left alone.
+                // whose own headers may have put a reset there. Stopped, paused
+                // or relogin-pending accounts are left alone.
                 if (!verifying
                     && snapshot
                         .reset_5h
                         .is_some_and(|reset| is_running(reset, now)))
+                    || snapshot.disabled
                     || snapshot.organization_blocked
                     || snapshot.paused
                     || snapshot.needs_relogin
@@ -446,6 +448,7 @@ mod tests {
                 count_tokens: CountTokens::default(),
                 accounts,
                 account_scope: Vec::new(),
+                stopped_accounts: Vec::new(),
                 websocket: false,
                 tool_search: None,
                 request_compression: true,
@@ -624,6 +627,23 @@ mod tests {
             .await;
         let file = credential_file("off", "token-off");
         let state = state(server.uri(), vec![account("off", &file)], false);
+
+        WindowPrimer::default().run(&state).await;
+        let _ = std::fs::remove_file(file);
+    }
+
+    #[tokio::test]
+    async fn sends_nothing_for_a_stopped_account() {
+        let server = MockServer::start().await;
+        Mock::given(wiremock::matchers::any())
+            .respond_with(ResponseTemplate::new(200))
+            .expect(0)
+            .mount(&server)
+            .await;
+        let file = credential_file("stopped", "token-stopped");
+        let mut stopped = account("stopped", &file);
+        stopped.disabled = true;
+        let state = state(server.uri(), vec![stopped], true);
 
         WindowPrimer::default().run(&state).await;
         let _ = std::fs::remove_file(file);
