@@ -5,7 +5,7 @@ description: The shunt command line — run, check, init, add, import, token, ga
 
 ## `shunt pool`
 
-Print one snapshot from `GET /admin/api/pool`. This read-only command is included in the default build; it needs no `tui` feature. A read-tier admin token is enough.
+Print one snapshot from `GET /admin/api/pool`. This read-only command is included in the default build. A read-tier admin token is enough.
 
 ```bash
 shunt pool --config /path/to/shunt.toml
@@ -37,7 +37,7 @@ shunt client clear goal-y
 
 `clear` removes the client's table, so the client uses every account again. With `--provider <name>` (repeatable) it removes only that provider's pin. The token stays registered.
 
-No edit of `shunt.toml` (`shunt client`, `shunt admin`, `shunt tui`, `shunt sync-routes`) saves a file the gateway would refuse to load; it fails with the reason. If the file already fails to load, the message says that the gateway is running an older config. The check reads the editing process's environment, so `${VAR}` references must resolve there too.
+No edit of `shunt.toml` (`shunt client`, `shunt admin`, `shunt sync-routes`) saves a file the gateway would refuse to load; it fails with the reason. If the file already fails to load, the message says that the gateway is running an older config. The check reads the editing process's environment, so `${VAR}` references must resolve there too.
 
 `show` prints the pins and whether `tokens_file` holds a token for the client. `--json` prints `{"name", "accounts", "token_registered"}`.
 
@@ -50,7 +50,7 @@ shunt models
 shunt models codex --json
 ```
 
-`--json` prints `{"filter": true, "platforms": {"codex": {"models": [{"id": "gpt-6.1-sol", "active": true, "reason": "default"}], "error": null}}}`. A tool hides the models with `"active": false` only while `filter` is `true`. A platform whose list cannot be read has an `error` and no models. The on/off state lives in `~/.shunt/models.json`, which `shunt tui` edits (press `M`); only the `goal` tool and `/delegate-cli` use it. An `opencode` model also carries a `rank` number when a ranking is stored, and the opencode list is printed in rank order.
+`--json` prints `{"filter": true, "platforms": {"codex": {"models": [{"id": "gpt-6.1-sol", "active": true, "reason": "default"}], "error": null}}}`. A tool hides the models with `"active": false` only while `filter` is `true`. A platform whose list cannot be read has an `error` and no models. The on/off state lives in `~/.shunt/models.json`, which `shunt model-prefs` edits; only the `goal` tool and `/delegate-cli` use it. An `opencode` model also carries a `rank` number when a ranking is stored, and the opencode list is printed in rank order.
 
 ## `shunt admin`
 
@@ -74,6 +74,8 @@ shunt model-prefs ranker codex --model gpt-6-sol --effort high
 shunt model-prefs rerank
 ```
 
+`show` also reports each OpenCode free model's status (`reachable`, `rate limited` or `unknown`), read from this machine's `~/.local/share/opencode/log/opencode.log`. See [Pool account controls](/guides/pool-account-controls/) for details.
+
 ## `shunt sync-routes`
 
 Point each Codex alias at the newest model that `shunt models codex` has on. An alias is a `[[routes]]` entry with `provider = "codex"` and an `upstream_model`, for example `codex-sol` → `gpt-6.1-sol`. When the command updates `upstream_model`, it also updates the version in the matching `[[models]]` picker label if the label names the old GPT version and family. It keeps comments and adds or removes no route. It prints a warning, and leaves an alias alone, when no model of its family is on, when the catalog dropped the alias's model and only an older one is left, or when the new model is missing from the native `tool_search` list. It writes nothing when the model list is empty.
@@ -83,7 +85,7 @@ shunt sync-routes --dry-run
 shunt sync-routes
 ```
 
-Run it from a login shell: it calls `codex debug models`. `shunt tui` runs it after you switch a codex model. The model list is the catalog built into the installed `codex`, so a new model appears after `codex` is upgraded. shunt sends a pinned Codex client identity, so before it moves an alias the command runs the new model once through the gateway with that identity; the alias moves only if Codex accepts it. If Codex refuses it, or the test cannot run (quota used up, gateway down), the alias stays and the next run tries again. The test needs `[server.codex_endpoint]` enabled and the gateway running. See [Codex configuration](https://github.com/jesusvillota/shunt/blob/main/docs/codex-configuration.md).
+Run it from a login shell: it calls `codex debug models`. `shunt model-prefs set` runs it after it switches a codex model. The model list is the catalog built into the installed `codex`, so a new model appears after `codex` is upgraded. shunt sends a pinned Codex client identity, so before it moves an alias the command runs the new model once through the gateway with that identity; the alias moves only if Codex accepts it. If Codex refuses it, or the test cannot run (quota used up, gateway down), the alias stays and the next run tries again. The test needs `[server.codex_endpoint]` enabled and the gateway running. See [Codex configuration](https://github.com/jesusvillota/shunt/blob/main/docs/codex-configuration.md).
 
 ## `shunt import opencodex`
 
@@ -115,32 +117,6 @@ On start it logs `shunt listening` with the bound address (default `127.0.0.1:30
 Config files may be TOML or YAML, chosen by extension (`.toml`, or `.yaml`/`.yml`). Without `--config`, shunt probes each directory for `shunt.toml` → `shunt.yaml` → `shunt.yml` across `./` → `~/.config/shunt/` → `$HOMEBREW_PREFIX/etc/`; with `--config`, a missing file is an error. See [Configuration](/guides/configuration/).
 
 Installed via Homebrew, run it as a background service instead: `brew services start shunt`. See [Installation](/getting-started/installation/#run-as-a-background-service).
-
-## `shunt tui`
-
-Open the live terminal monitor for the managed account pool. It polls the running gateway's admin API, so the rows and quota state match what the scheduler is using.
-
-```bash
-shunt tui --config /path/to/shunt.toml
-```
-
-Select rows with the arrow keys or `j`/`k`. Press `a` to add an account. With an account selected, press `d` to delete it: Shunt opens a confirmation dialog and deletes only after `y`; `n` or `Esc` cancels, and unrelated keys do nothing while the confirmation is open.
-
-Deletion edits `shunt.toml` first and removes the managed Claude, Codex, or Antigravity credential through the admin API last. It refuses the operation if the config cannot be updated safely—for example, deleting the last explicitly listed account would turn an empty list into "scan every stored account". Clients (`[server.auth.clients.<name>]`) lose the deleted name from their pins. A client pinned to that account alone cannot keep an empty pin, so its pin for that provider is removed and it may use every account of the provider; the status line names those clients. Deletion is unavailable for YAML configs or providers defined through `[[upstreams]]`.
-
-When a row needs a new login, select it and press `r` to sign it in again with the same name. The account keeps its `shunt.toml` entry, client pins, and priority, so there is no need to delete and re-add it.
-
-Pause/provider switches are runtime-only. Ranking changes and explicit account membership edits are persisted to the TOML config and picked up by hot reload. Hiding a provider (`h`) and reordering sections (`Shift+↑/↓` on a header) are local display preferences stored in `~/.shunt/top.json`; they never affect routing.
-
-Press `M` to open the Models dialog and switch codex, opencode and agy models on or off for the `goal` tool and `/delegate-cli`. Saving a change to a codex model also runs `shunt sync-routes`; the dialog changes nothing else in gateway routing. On the `opencode` tab it also shows each free model's status — `reachable`, `rate limited` (with the age of the error), or `unknown` — read from this machine's `~/.local/share/opencode/log/opencode.log`. The status is local only and refreshes about every 10 seconds. Press `r` there to rerank the free models with a headless agent (the `ranker` key in `~/.shunt/models.json`, `claude` by default); the validated order is stored in that file and shown with a rank number and its `ranked_at` time.
-
-Press `s` in the Models dialog to select the ranker platform, model and effort. Arrow keys select; Enter continues and saves at the final step. Esc cancels. The `opencode` tab shows `platform · model · effort` (`default` uses CLI defaults). Models come from the catalog; Codex includes each model's supported effort levels. Claude offers the latest `sonnet`, `opus` and `haiku` aliases. The choice is saved as `"ranker": {"platform": "codex", "model": "gpt-6-sol", "effort": "high"}` in `~/.shunt/models.json`. Model and effort are optional. Legacy strings such as `"ranker": "claude"` keep the previous command and stay strings until you change the ranker. Claude and AGY pass `--model` and `--effort`; Codex passes `-m` and `-c 'model_reasoning_effort="high"'`. OpenCode passes `-m`; effort is ignored because the installed CLI has no effort flag. AGY still uses `claude -p` and its existing Antigravity default model unless overridden. `chatgptweb` is refused because shunt cannot start its browser session.
-
-The OpenCode rerank asks the agent for one best-first order: `{"order": ["opencode/<id>", ...]}`. The prompt includes the live model ids and the exact text from `~/.shunt/opencode-rank-criteria.md`. This file accepts any plain text. The default asks for agentic coding in real repositories: reading code, editing files, running tools and tests, and following instructions. It also asks for current benchmarks, especially agentic-coding benchmarks. Shunt drops unknown ids, removes duplicates, and appends missing live ids in catalog order. The dialog shows rank numbers and `ranked_at`. `shunt models opencode --json` includes `rank`; `opencode_rank` stores only `ranked_at` and `order`. Old `scores` data is ignored on load and dropped on the next save. Invalid JSON, a timeout, or a missing `order` array keeps the old ranking and shows the error. A missing criteria file gets the default text. Files byte-identical to the TASK-004 or TASK-006 defaults are rewritten once; edited files stay unchanged.
-
-Open the same dialog directly with `shunt tui --models-only [--config PATH]`. It uses the current terminal and skips the account poll and admin token. Press Esc or q to close. A terminal app launching it should suspend its own terminal UI, inherit stdin and stdout for Shunt, and resume when Shunt exits. Shunt finishes any pending model changes before exit.
-
-Other CLI clients can use `shunt tui --commands-v1` for account and provider controls over JSON lines. See the [protocol and examples](https://github.com/jesusvillota/shunt/blob/main/docs/pool-tui.md#account-commands-for-other-clients).
 
 ## `shunt check`
 

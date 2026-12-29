@@ -101,44 +101,29 @@ curl -X PATCH "$SHUNT_URL/admin/api/pool" \
 
 `sort_by_reset` と同様に、ランタイムの切り替えは解除されるかプロセスが再起動するまで設定ファイルの値を上書きします。明示的に解除するには `null` を送り、フィールドの省略は何もしません。ボディに `"provider": "<name>"` を加えると、上書きはそのプロバイダーだけに適用され、プロセス全体の値より優先されます。存在しないプロバイダー名は `404` を返し、何も変更しません。`GET /admin/api/pool` は有効な値をトップレベルの `sort_by_weekly_reset` ブール値(および各プロバイダーオブジェクトの値)として報告し、`[server.pool]` 自体が存在しない場合、この設定もまったく効果を持ちません。
 
-## 端末でのランキング切り替え
+## カスタム順位
 
-`shunt tui` の Antigravity アカウントは、アカウントごとに 1 行で表示されます。
-クォータの列は `Gemini · weekly` と `Claude + GPT · weekly` です。
-ウィンドウ幅に関係なく、常に他のプロバイダーの 5h と 7d の列と同じ位置に表示されます。
-バーと割合は**使用済み**クォータ (`used = 1 - remaining`) を示します。
-使用率 70% から黄色、90% から赤色になります。使い切った系統は赤い満杯の
-バーと `100%` で表示されます。報告されたすべての系統の期間を使い切ると、
-State 列に赤い `exhausted` が表示されます。一時停止、無効化、その他の
-利用を阻止する状態は元の表示を維持します。
+カスタム順序は新しい会話に適用される厳密な順番で、`shunt.toml` の各アカウントの `priority`(`1` が最優先)です。`PUT` はプロバイダーの全アカウントを一度ずつ列挙した順序を保存し、`DELETE` は優先順位を削除してバランス選択に戻します。
 
-TUI は `GET /admin/api/pool` の `quota_buckets` を読みます。値がない場合や
-不明な場合は薄い `—` を表示し、`0%` とは表示しません。リセット時刻がないか
-無効なら残り時間を表示しません。週単位の報告しかなければ週単位だけを
-表示します。追加で報告された期間（5h や 3 つ目のファミリー）は、名前付きセル全体が
-収まる場合だけ Plan の後ろに揃えて表示し、収まらなければ省略します。リセットの
-残り時間は途中で切れず、最大の単位（`2d`）に縮むか消えます。列は Claude や Codex と同じ固定位置に
-表示され、端末が狭いときは列が移動したり省略されたりせず、右側が切り取られます。
-行は折り返しません。アカウント行をクリックすると選択できます。
-列見出しはアカウントを選択しません。Claude と Codex の既存の使用量バーと
-リセット表示は変わりません。
-
-`shunt tui`(`--features tui` でビルド)でプロバイダーのヘッダーまたはアカウントを選び、`m` を押します。アカウントが 2 つ以上ある場合、**custom order → balanced → weekly reset → custom order** の順に切り替わります。
-
-- **Custom order → balanced** は、そのプロバイダーの優先順位を `shunt.toml` から削除し、プール API に `{"provider": "<name>", "sort_by_weekly_reset": false}` を送ります。
-- **Balanced → weekly reset** は、設定ファイルを編集せずに `{"provider": "<name>", "sort_by_weekly_reset": true}` を送ります。
-- **Weekly reset → custom order** は、現在表示されている順序を、そのプロバイダーの優先順位 `1, 2, 3…` として保存します。そのプロバイダーの週間リセット設定は有効なままです。
-
-週間リセットの切り替えは **選択したプロバイダーだけ** に影響します。カスタム優先順位が優先されるため、そのプロバイダーは引き続き `custom order` と表示されます。Balanced に戻すとそのプロバイダーの週間リセットを無効にし、`sort_by_reset` は変更しません。ランタイムの上書きは解除またはゲートウェイの再起動で終了しますが、カスタム優先順位は再起動後も残ります。TUI は `[server.pool]` を書き換えません。設定の編集が成功して API 呼び出しが失敗した場合は、部分的な変更を報告し、実際の状態を再取得します。
-
-週間リセットには `[server.pool]` と `sort_by_weekly_reset` をサポートするゲートウェイが必要です。有効な値が false のままの場合、TUI は設定が無効であることを報告します。
+```bash
+echo '{"order":["work","home"]}' | shunt admin PUT /providers/anthropic/ranking --body-stdin
+shunt admin DELETE /providers/anthropic/ranking
+```
 
 ## `goal` と `/delegate-cli` が使うモデルを選ぶ
 
-`shunt tui` で `M` を押すと Models ダイアログが開きます。`codex`、`opencode`、`agy` のタブがあり、各 CLI が現在提供しているモデルを一覧表示します。`Space` で選択中のモデルを ON/OFF、`Tab` でプラットフォームを切り替え、`f` でフィルターを ON/OFF します。
+`shunt model-prefs` は codex・opencode・agy のモデルを ON/OFF します。フィルターが ON の間、`goal` ツールと `/delegate-cli` は ON のモデルだけを見ます(`shunt models --json` で読みます)。`goal` は OFF のモデルを指定したルートを拒否します。既定では各モデルファミリーの最新バージョンが ON です。選択は `~/.shunt/models.json` に保存されます。Codex モデルを切り替えると `shunt sync-routes` も実行されます。
 
-フィルターが ON の間、`goal` ツールと `/delegate-cli` は ON のモデルだけを見ます。`goal` は OFF のモデルを指定したルートを拒否します。既定では各モデルファミリーの最新バージョンが ON になります。たとえば `gpt-6.1-sol` は ON、`gpt-6-sol` は OFF です。選択は `~/.shunt/models.json` に保存されます。Codex の選択を変更すると、TUI は `shunt sync-routes` を実行します。このコマンドは各 Codex エイリアスルートを ON の最新モデルに向け、対応する選択ラベルのバージョンも更新します。シェルでは `shunt models` で同じ一覧を表示できます。`opencode` タブで `r` を押すと、ヘッドレスエージェントで無料モデルを再ランキングし、検証済みの順序と `ranked_at` 時刻が同じファイルに保存され、`shunt models opencode` が `rank` 番号を出力します。
+```bash
+shunt model-prefs show
+shunt model-prefs set codex gpt-6.1-sol off
+shunt model-prefs filter on
+shunt model-prefs ranker codex --model gpt-6-sol --effort high
+shunt model-prefs rerank
+```
 
-Models ダイアログで `s` を押し、ランキングエージェントのプラットフォーム、モデル、推論の努力レベルを選びます。矢印キーで選択し、Enter で次へ進みます。最後の Enter で保存し、Esc で取り消します。`opencode` タブには `platform · model · effort` が表示されます（`default` は CLI の既定値）。モデルはカタログから取得し、Codex はモデルごとに対応する努力レベルを表示します。Claude には最新の `sonnet`、`opus`、`haiku` エイリアスを用意しています。選択は `~/.shunt/models.json` に `"ranker": {"platform": "codex", "model": "gpt-6-sol", "effort": "high"}` として保存されます。model と effort は省略できます。従来の `"ranker": "claude"` は以前と同じコマンドで動き、選択を変えるまで文字列を保持します。Claude と AGY は `--model` と `--effort`、Codex は `-m` と `-c 'model_reasoning_effort="high"'` を渡します。OpenCode は `-m` を渡しますが、インストール済み CLI に努力フラグがないため effort は無視します。AGY はモデルを指定しない場合、従来の Antigravity 既定モデルと `claude -p` を使います。`chatgptweb` は shunt がブラウザーセッションを開始できないため拒否されます。
+`show` は、このマシンの `~/.local/share/opencode/log/opencode.log` から読み取った各 OpenCode 無料モデルの状態(`reachable`、`rate limited`、`unknown`)も返します。
 
-OpenCode の再ランキングでは、エージェントが最良のモデルから順に並べた一覧を一つ返します: `{"order": ["opencode/<id>", ...]}`。プロンプトには現在のモデル ID と `~/.shunt/opencode-rank-criteria.md` の原文を含めます。このファイルは自由なプレーンテキストで記述できます。既定の基準は実際のリポジトリでのエージェントによるコーディングです。コードの読解、ファイル編集、ツールとテストの実行、指示への対応を評価します。最新のベンチマーク、特にエージェントによるコーディングのベンチマークも調べるよう求めます。Shunt は未知の ID と重複を除き、不足する現在の ID を一覧順で末尾に追加します。ダイアログには順位と `ranked_at` を表示します。`shunt models opencode --json` は `rank` を含み、`opencode_rank` は `ranked_at` と `order` だけを保存します。旧 `scores` データは読み込み時に無視し、次の保存時に削除します。不正な JSON、タイムアウト、`order` 配列の欠落では以前の順位を保持し、エラーを表示します。基準ファイルがなければ既定のテキストを作成します。TASK-004 または TASK-006 の既定値とバイト単位で一致するファイルだけを一度更新し、編集済みファイルは保持します。
+`ranker` は OpenCode モデルをランキングするプラットフォーム、モデル、推論の努力レベルを選び(既定は `claude`)、`~/.shunt/models.json` の `ranker` キーに保存します。`ranker-models <platform>` は選択肢を一覧表示します。Claude と AGY は `--model` と `--effort`、Codex は `-m` と `-c 'model_reasoning_effort="high"'` を渡し、OpenCode はモデルのみ受け付けます。`chatgptweb` は shunt がブラウザーセッションを開始できないため拒否されます。
+
+OpenCode の再ランキングでは、エージェントが最良のモデルから順に並べた一覧を一つ返します: `{"order": ["opencode/<id>", ...]}`。プロンプトには現在のモデル ID と `~/.shunt/opencode-rank-criteria.md` の原文を含めます。このファイルは自由なプレーンテキストで記述できます。既定の基準は実際のリポジトリでのエージェントによるコーディングです。コードの読解、ファイル編集、ツールとテストの実行、指示への対応を評価します。最新のベンチマーク、特にエージェントによるコーディングのベンチマークも調べるよう求めます。Shunt は未知の ID と重複を除き、不足する現在の ID を一覧順で末尾に追加します。`shunt models opencode --json` は `rank` を含み、`opencode_rank` は `ranked_at` と `order` だけを保存します。旧 `scores` データは読み込み時に無視し、次の保存時に削除します。不正な JSON、タイムアウト、`order` 配列の欠落では以前の順位を保持し、エラーを表示します。基準ファイルがなければ既定のテキストを作成します。TASK-004 または TASK-006 の既定値とバイト単位で一致するファイルだけを一度更新し、編集済みファイルは保持します。

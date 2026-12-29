@@ -315,10 +315,10 @@ fn chatgptweb_and_unknown_rankers_are_refused() {
 }
 
 /// One-time live check: run the default ranker over the live OpenCode list,
-/// print the validated order, and mirror the TUI by storing it in
+/// print the validated order, and store it, as `shunt model-prefs rerank` does, in
 /// `~/.shunt/models.json` so `shunt models opencode --json` reports `rank`.
 /// Needs the configured ranker and `opencode` on `PATH`.
-/// `cargo test --features tui --lib rerank -- --ignored --nocapture`.
+/// `cargo test --lib rerank -- --ignored --nocapture`.
 #[test]
 #[ignore = "runs the configured ranker over the live opencode list and stores the order"]
 fn live_rerank_prints_the_validated_order() {
@@ -358,7 +358,6 @@ fn untouched_legacy_default_migrates_once_and_edited_legacy_is_preserved() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-#[cfg(feature = "tui")]
 #[test]
 fn rerank_failures_keep_old_ranking_and_file_and_show_the_error() {
     use crate::models_prefs::{load_from, save_to, ModelPrefs};

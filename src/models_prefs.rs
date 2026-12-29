@@ -1,6 +1,6 @@
 //! Which models of a CLI platform (`codex`, `opencode`, `agy`) the operator's
-//! tools may use: a machine-wide on/off list kept by `shunt tui` and read by
-//! `shunt models` (and through it by the `goal` tool and `/delegate-cli`).
+//! tools may use: a machine-wide on/off list changed by `shunt model-prefs` and
+//! read by `shunt models` (and through it by the `goal` tool and `/delegate-cli`).
 //!
 //! Stored as JSON at `~/.shunt/models.json`. Only the operator's overrides are
 //! stored; the default is computed from the live catalog by [`default_active`]
@@ -258,34 +258,6 @@ pub fn load_from(path: &Path) -> ModelPrefs {
 pub fn save(prefs: &ModelPrefs) -> anyhow::Result<()> {
     match default_path() {
         Some(path) => save_to(&path, prefs),
-        None => Ok(()),
-    }
-}
-
-static PENDING: std::sync::Mutex<Option<ModelPrefs>> = std::sync::Mutex::new(None);
-static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-/// Remember the newest snapshot to write. Call it in event order, on the
-/// thread that produced the snapshots; it never blocks on disk.
-pub fn queue(prefs: ModelPrefs) {
-    *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = Some(prefs);
-}
-
-/// Write the newest queued snapshot, if any. Writes are serialized, and each
-/// one takes the latest snapshot at that moment, so two quick toggles can never
-/// leave the older state on disk.
-pub fn flush() -> anyhow::Result<()> {
-    match default_path() {
-        Some(path) => flush_to(&path),
-        None => Ok(()),
-    }
-}
-
-fn flush_to(path: &Path) -> anyhow::Result<()> {
-    let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
-    let next = PENDING.lock().unwrap_or_else(|e| e.into_inner()).take();
-    match next {
-        Some(prefs) => save_to(path, &prefs),
         None => Ok(()),
     }
 }

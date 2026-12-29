@@ -5,7 +5,7 @@ description: shunt 命令行 —— run、check、init、add、import、token、
 
 ## `shunt pool`
 
-输出一次 `GET /admin/api/pool` 快照。此只读命令包含在默认构建中，无需 `tui` 功能。read 级管理员令牌即可使用。
+输出一次 `GET /admin/api/pool` 快照。此只读命令包含在默认构建中。read 级管理员令牌即可使用。
 
 ```bash
 shunt pool --config /path/to/shunt.toml
@@ -37,7 +37,7 @@ shunt client clear goal-y
 
 `clear` 删除客户端的表，客户端重新使用全部账户。加上 `--provider <name>`（可重复）时只删除该提供商的固定。令牌保持注册。
 
-对 `shunt.toml` 的编辑（`shunt client`、`shunt admin`、`shunt tui`、`shunt sync-routes`）不会保存网关会拒绝加载的文件，而是报告原因并失败。如果文件本来就无法加载，提示信息会说明网关仍在使用旧配置。该检查读取执行编辑的进程的环境变量，因此 `${VAR}` 引用在该环境中也必须能够解析。
+对 `shunt.toml` 的编辑（`shunt client`、`shunt admin`、`shunt sync-routes`）不会保存网关会拒绝加载的文件，而是报告原因并失败。如果文件本来就无法加载，提示信息会说明网关仍在使用旧配置。该检查读取执行编辑的进程的环境变量，因此 `${VAR}` 引用在该环境中也必须能够解析。
 
 `show` 输出固定内容以及 `tokens_file` 中是否有该客户端的令牌。`--json` 输出 `{"name", "accounts", "token_registered"}`。
 
@@ -50,7 +50,7 @@ shunt models
 shunt models codex --json
 ```
 
-`--json` 输出形如 `{"filter": true, "platforms": {"codex": {"models": [{"id": "gpt-6.1-sol", "active": true, "reason": "default"}], "error": null}}}`。仅当 `filter` 为 `true` 时，工具才会隐藏 `"active": false` 的模型。无法读取列表的平台带有 `error` 且没有模型。开关状态保存在 `~/.shunt/models.json`，由 `shunt tui`（按 `M`）编辑，只有 `goal` 工具和 `/delegate-cli` 使用。当存在排名时，`opencode` 模型还会带有 `rank` 编号，且 opencode 列表按排名顺序输出。
+`--json` 输出形如 `{"filter": true, "platforms": {"codex": {"models": [{"id": "gpt-6.1-sol", "active": true, "reason": "default"}], "error": null}}}`。仅当 `filter` 为 `true` 时，工具才会隐藏 `"active": false` 的模型。无法读取列表的平台带有 `error` 且没有模型。开关状态保存在 `~/.shunt/models.json`，由 `shunt model-prefs` 修改。当存在排名时，`opencode` 模型还会带有 `rank` 编号，且 opencode 列表按排名顺序输出。
 
 ## `shunt admin`
 
@@ -74,6 +74,8 @@ shunt model-prefs ranker codex --model gpt-6-sol --effort high
 shunt model-prefs rerank
 ```
 
+`show` 还会报告从本机 `~/.local/share/opencode/log/opencode.log` 读取的每个 OpenCode 免费模型的状态（`reachable`、`rate limited` 或 `unknown`）。 详见[账户池控制](/zh-cn/guides/pool-account-controls/)。
+
 ## `shunt sync-routes`
 
 把每个 Codex 别名指向 `shunt models codex` 中已开启的最新模型。别名是带有 `provider = "codex"` 和 `upstream_model` 的 `[[routes]]` 条目，例如 `codex-sol` → `gpt-6.1-sol`。更新 `upstream_model` 时，如果对应的 `[[models]]` 选择器标签标有旧的 GPT 版本和系列，该命令也会更新标签中的版本。它保留注释，不增删路由。当某个系列没有开启的模型、目录已删除别名对应的模型且只剩更旧的模型，或新模型不在原生 `tool_search` 列表中时，它会输出警告并保持该别名不变。模型列表为空时不写入任何内容。
@@ -83,7 +85,7 @@ shunt sync-routes --dry-run
 shunt sync-routes
 ```
 
-请在登录 shell 中运行（它会调用 `codex debug models`）。在 `shunt tui` 中切换 codex 模型后会自动运行它。模型列表是已安装 `codex` 内置的目录，因此新模型会在升级 `codex` 之后出现。shunt 发送固定的 Codex 客户端标识，因此在移动别名之前，命令会用该标识通过网关把新模型运行一次，只有 Codex 接受时才移动。如果 Codex 拒绝，或测试无法运行（额度用完、网关未运行），别名保持不变，下次运行时再试。该测试需要启用 `[server.codex_endpoint]` 并运行网关。参见 [Codex 配置](https://github.com/jesusvillota/shunt/blob/main/docs/codex-configuration.md)。
+请在登录 shell 中运行（它会调用 `codex debug models`）。`shunt model-prefs set` 切换 codex 模型后会自动运行它。模型列表是已安装 `codex` 内置的目录，因此新模型会在升级 `codex` 之后出现。shunt 发送固定的 Codex 客户端标识，因此在移动别名之前，命令会用该标识通过网关把新模型运行一次，只有 Codex 接受时才移动。如果 Codex 拒绝，或测试无法运行（额度用完、网关未运行），别名保持不变，下次运行时再试。该测试需要启用 `[server.codex_endpoint]` 并运行网关。参见 [Codex 配置](https://github.com/jesusvillota/shunt/blob/main/docs/codex-configuration.md)。
 
 ## `shunt import opencodex`
 
@@ -115,32 +117,6 @@ shunt run --config /path/to/shunt.toml
 不带 `--config` 时,shunt 依次搜索 `./shunt.toml` → `~/.config/shunt/shunt.toml` → `$HOMEBREW_PREFIX/etc/shunt.toml`;带 `--config` 时,文件缺失即报错。见 [配置](/zh-cn/guides/configuration/)。
 
 通过 Homebrew 安装时,也可以作为后台服务运行: `brew services start shunt`。详见 [安装](/zh-cn/getting-started/installation/#作为后台服务运行)。
-
-## `shunt tui`
-
-打开托管账户池的实时终端监视器。它会轮询正在运行的网关 Admin API，因此显示的账户行和配额状态与调度器实际使用的状态一致。
-
-```bash
-shunt tui --config /path/to/shunt.toml
-```
-
-用方向键或 `j`/`k` 选择行。按 `a` 添加账户。选中账户后按 `d` 会打开删除确认对话框；只有按 `y` 才会删除，按 `n` 或 `Esc` 取消，确认窗口打开时其他按键不会执行操作。
-
-删除会通过 Admin API 移除托管的 Claude、Codex 或 Antigravity 凭据，并在能够安全修改时同步删除 `shunt.toml` 中显式列出的池条目。执行任何破坏性操作之前，TUI 会先试运行配置清理。例如，删除最后一个显式账户会让空列表变成“扫描所有已存储账户”，因此这种删除会被拒绝。同一安全检查也意味着 YAML 配置或通过 `[[upstreams]]` 定义的提供商不能使用该删除操作。
-
-当账户需要重新登录时，选中该行并按 `r`，即可用相同名称重新登录。账户在 `shunt.toml` 中的条目、客户端固定（pin）和优先级都会保留，无需先删除再重新添加。删除时会先修改 `shunt.toml`，最后才删除凭据；如果某个客户端只固定在该账户上，空的固定无效，因此会移除它对该提供商的固定，该客户端随后可使用该提供商的所有账户，状态栏会列出这些客户端。其他客户端的固定列表会去掉被删除的名称。
-
-暂停和提供商开关只影响当前运行时。排序变化和显式账户成员变更会持久化到 TOML 配置，并通过热重载生效。隐藏提供商（`h`）和调整分节顺序（在标题行按 `Shift+↑/↓`）是本终端的显示偏好，保存在 `~/.shunt/top.json` 中，不会影响路由。
-
-按 `M` 打开 Models 对话框，为 `goal` 工具和 `/delegate-cli` 开关 codex、opencode、agy 的模型。保存 codex 模型的更改时会同时运行 `shunt sync-routes`，除此之外它不改变网关路由。在 `opencode` 选项卡中，它还会显示从本机 `~/.local/share/opencode/log/opencode.log` 读取的每个免费模型的状态：`reachable`、`rate limited`（含距离出错的时间）或 `unknown`。该状态仅本地读取，约每 10 秒刷新一次。在同一选项卡按 `r` 会用无头 agent 重新排列免费模型（`~/.shunt/models.json` 中的 `ranker` 键，默认 `claude`）；验证后的顺序保存在该文件中，并显示排名编号和 `ranked_at` 时间。
-
-在 Models 对话框按 `s`，依次选择排名 agent 的平台、模型和推理强度。用方向键选择，Enter 进入下一步，最后一步按 Enter 保存，Esc 取消。`opencode` 选项卡显示 `platform · model · effort`（`default` 表示 CLI 默认值）。模型来自现有目录；Codex 显示各模型支持的推理强度。Claude 提供最新的 `sonnet`、`opus` 和 `haiku` 别名。选择以 `"ranker": {"platform": "codex", "model": "gpt-6-sol", "effort": "high"}` 保存到 `~/.shunt/models.json`。model 和 effort 均可省略。旧的 `"ranker": "claude"` 继续使用原有命令；更改排名 agent 前，字符串格式保持不变。Claude 和 AGY 传入 `--model`、`--effort`；Codex 传入 `-m` 和 `-c 'model_reasoning_effort="high"'`。OpenCode 传入 `-m`，但已安装的 CLI 没有强度参数，因此忽略 effort。AGY 未指定模型时仍通过 `claude -p` 使用原有 Antigravity 默认模型。`chatgptweb` 仍被拒绝，因为 shunt 无法启动其浏览器会话。
-
-OpenCode 排名代理只返回一个从最佳模型开始的顺序：`{"order": ["opencode/<id>", ...]}`。提示包含当前模型 ID 和 `~/.shunt/opencode-rank-criteria.md` 的原文。此文件可使用任意纯文本。默认标准是在真实代码仓库中执行代理编码的能力：阅读代码、编辑文件、运行工具和测试、遵循指令。同时要求查找最新基准，尤其是代理编码基准。Shunt 删除未知 ID 和重复项，并按列表顺序在末尾补上缺失的当前 ID。对话框显示排名和 `ranked_at`。`shunt models opencode --json` 包含 `rank`；`opencode_rank` 仅保存 `ranked_at` 和 `order`。旧 `scores` 数据在加载时忽略，在下次保存时删除。JSON 无效、超时或缺少 `order` 数组时保留旧排名并显示错误。标准文件不存在时创建默认文本。只有与 TASK-004 或 TASK-006 默认内容逐字节相同的文件才会更新一次；已编辑的文件保持不变。
-
-运行 `shunt tui --models-only [--config PATH]` 可直接打开同一个对话框。它使用当前终端，无需轮询账户或提供管理员令牌。按 Esc 或 q 关闭。从其他终端应用启动时，先暂停该应用的终端界面，让 Shunt 继承标准输入和输出，并在 Shunt 退出后恢复界面。Shunt 会完成正在进行的模型更改后再退出。
-
-其他 CLI 客户端可以使用 `shunt tui --commands-v1`，通过 JSON Lines 控制账户和提供商。参见[协议和示例（英文）](https://github.com/jesusvillota/shunt/blob/main/docs/pool-tui.md#account-commands-for-other-clients)。
 
 ## `shunt check`
 

@@ -112,23 +112,6 @@ fn dates_and_snapshots_are_not_versions_and_max_is_not_a_tier() {
 }
 
 #[test]
-fn queued_snapshots_write_newest_once() {
-    let dir = std::env::temp_dir().join(format!("shunt-models-q-{}", std::process::id()));
-    let path = dir.join("models.json");
-    queue(ModelPrefs {
-        filter: false,
-        ..ModelPrefs::default()
-    });
-    queue(ModelPrefs::default()); // newer snapshot replaces the older one
-    flush_to(&path).unwrap();
-    assert!(load_from(&path).filter, "the newest snapshot is written");
-    std::fs::remove_file(&path).unwrap();
-    flush_to(&path).unwrap(); // nothing queued: no write
-    assert!(!path.exists());
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
 fn file_round_trip_and_bad_file_means_defaults() {
     let dir = std::env::temp_dir().join(format!("shunt-models-{}", std::process::id()));
     let path = dir.join("models.json");

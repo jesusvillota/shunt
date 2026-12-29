@@ -48,7 +48,7 @@ and is configured to route the model ids above to the Codex provider:
    ```
 3. **Map the family ids** in your `shunt.toml` to the Codex provider. Each
    alias names the current model through `upstream_model`; `shunt sync-routes`
-   (or `shunt tui`, when you switch a model on or off) moves it to the newest
+   (or `shunt model-prefs set`, when you switch a model on or off) moves it to the newest
    model that `shunt models codex` has on:
    ```toml
    [[routes]]

@@ -1,6 +1,6 @@
 //! Rerank the OpenCode free models with a headless agent.
 //!
-//! The operator presses `r` on the Models dialog's `opencode` tab. shunt writes
+//! The operator runs `shunt model-prefs rerank`. shunt writes
 //! the live model list and the criteria into one prompt, runs a headless agent
 //! (`claude -p` by default, with web search allowed), validates the answer
 //! against the live list, and stores the result in `~/.shunt/models.json`.

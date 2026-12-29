@@ -18,7 +18,7 @@
 //! on the next run.
 //!
 //! It shells out through [`crate::models_catalog::fetch`], so run it from a
-//! login shell (`shunt sync-routes`, `shunt tui`), not from the gateway daemon.
+//! login shell (`shunt sync-routes`, `shunt model-prefs`), not from the gateway daemon.
 
 use std::{
     collections::HashMap,
@@ -334,8 +334,8 @@ fn status_of(answer: &[u8]) -> Option<u16> {
 
 /// Where the running gateway listens and the client token to use, from its config.
 fn gateway(config: Option<&Path>) -> Result<(String, Option<String>), String> {
-    // `Config::load` logs through tracing to stderr, which is the TUI screen
-    // when this runs inside `shunt tui`.
+    // `Config::load` logs through tracing to stderr, which a program calling
+    // `shunt model-prefs` reads for the error line.
     let config =
         tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), || {
             Config::load(config)

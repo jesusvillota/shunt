@@ -194,7 +194,7 @@ fn pairs(line: &str) -> Vec<(&str, &str)> {
 }
 
 /// Read the log tail that covers the 24 h window and parse it. The reason the
-/// file could not be read is returned as text for the TUI.
+/// file could not be read is returned as text for `shunt model-prefs`.
 pub fn read(now: SystemTime) -> Result<Table, String> {
     let Some(path) = log_path() else {
         return Err("no home directory".into());
@@ -275,7 +275,7 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-/// `12s`, `5m`, `3h`, `2d` — a coarse age for the TUI.
+/// `12s`, `5m`, `3h`, `2d` — a coarse age for display.
 pub fn age_text(age: Duration) -> String {
     let secs = age.as_secs();
     if secs < 60 {
@@ -404,7 +404,7 @@ mod tests {
     }
 
     /// One-time live check: run the parser on the real log and print every
-    /// model's state. `cargo test --features tui --lib opencode_status -- --ignored --nocapture`.
+    /// model's state. `cargo test --lib opencode_status -- --ignored --nocapture`.
     #[test]
     #[ignore = "reads the real opencode log"]
     fn live_log_prints_each_model_state() {

@@ -101,39 +101,29 @@ curl -X PATCH "$SHUNT_URL/admin/api/pool" \
 
 与 `sort_by_reset` 一样,运行时切换会覆盖配置文件的值,直到被清除或进程重启;显式清除请发送 `null`,省略该字段则为空操作。在请求体中加入 `"provider": "<name>"` 可让覆盖值只作用于该提供商,且优先于进程级的值。未知的 provider 名称会返回 `404`,且不做任何更改。`GET /admin/api/pool` 会以顶层的 `sort_by_weekly_reset` 布尔值(以及每个提供商对象上的值)报告生效值;若 `[server.pool]` 本身不存在,该设置同样完全不起作用。
 
-## 终端排序模式切换
+## 自定义排名
 
-`shunt tui` 中的 Antigravity 账户每个占一行。配额列为 `Gemini · weekly`
-和 `Claude + GPT · weekly`。无论窗口宽度如何，这两列始终与其他提供商的 5h 和 7d
-列位于相同位置。使用量条和百分比显示**已使用**的配额
-（`used = 1 - remaining`）。使用率达到 70% 时变为黄色，达到 90% 时变为红色。
-某个系列耗尽时，显示红色满条和 `100%`。所有已报告系列的时间窗口都耗尽时，
-State 列显示红色 `exhausted`。暂停、禁用和其他阻止使用的状态保留原有文字。
+自定义顺序是对新会话生效的严格递补顺序，即 `shunt.toml` 中每个账户的 `priority`（`1` 最优先）。`PUT` 保存一个将该提供方的每个账户各列一次的顺序；`DELETE` 删除优先级，恢复均衡选择。
 
-TUI 读取 `GET /admin/api/pool` 的 `quota_buckets`。缺失或未知的读数显示暗色
-`—`，不会显示成 `0%`。重置时间缺失或无效时不显示倒计时。只报告每周配额时，
-只显示每周窗口。上游额外报告的窗口（5h 或第三个系列），仅在带名称的单元格能完整显示时
-才对齐出现在 Plan 之后，否则省略。重置倒计时不会被截断，而是缩短为最大单位
-（`2d`）或消失。各列与 Claude 和 Codex 一样位置固定：终端变窄时右侧被裁切，
-列不会移动或被省略。行不会换行。点击账户行可选择账户，点击列标题不会选择账户。
-Claude 和 Codex 的现有使用量条和重置时间显示保持不变。
-
-在 `shunt tui`（使用 `--features tui` 构建）中，选择提供商标题或账户，然后按 `m`。提供商至少有两个账户时，按 **custom order → balanced → weekly reset → custom order** 顺序切换。
-
-- **Custom order → balanced** 从 `shunt.toml` 删除该提供商的优先级，并向账户池 API 发送 `{"provider": "<name>", "sort_by_weekly_reset": false}`。
-- **Balanced → weekly reset** 发送 `{"provider": "<name>", "sort_by_weekly_reset": true}`，不编辑配置文件。
-- **Weekly reset → custom order** 将当前显示顺序保存为该提供商的优先级 `1, 2, 3…`。该提供商的按周重置设置保持开启。
-
-按周重置开关只影响 **所选的提供商**。自定义优先级优先，因此该提供商仍显示 `custom order`。返回 balanced 会关闭该提供商的按周重置，但不会修改 `sort_by_reset`。运行时覆盖在清除或网关重启时结束；自定义优先级在重启后保留。TUI 不会写入 `[server.pool]`。如果配置编辑成功而 API 调用失败，TUI 会报告部分修改并重新获取实际状态。
-
-按周重置需要 `[server.pool]` 和支持 `sort_by_weekly_reset` 的网关。如果实际生效值仍为 false，TUI 会提示该设置未生效。
+```bash
+echo '{"order":["work","home"]}' | shunt admin PUT /providers/anthropic/ranking --body-stdin
+shunt admin DELETE /providers/anthropic/ranking
+```
 
 ## 选择 `goal` 和 `/delegate-cli` 使用的模型
 
-在 `shunt tui` 中按 `M` 打开 Models 对话框。它为 `codex`、`opencode` 和 `agy` 各设一个标签页，列出这些 CLI 当前提供的模型。`Space` 开关选中的模型，`Tab` 切换平台，`f` 开关过滤器。
+`shunt model-prefs` 开关 codex、opencode、agy 的模型。过滤器开启时，`goal` 工具和 `/delegate-cli` 只能看到已开启的模型（通过 `shunt models --json` 读取），`goal` 会拒绝指定了已关闭模型的路由。默认情况下，每个模型系列的最新版本为开启。你的选择保存在 `~/.shunt/models.json`。切换 Codex 模型时会同时运行 `shunt sync-routes`。
 
-过滤器开启时，`goal` 工具和 `/delegate-cli` 只能看到已开启的模型，`goal` 会拒绝指定了已关闭模型的路由。默认情况下，每个模型系列的最新版本为开启：`gpt-6.1-sol` 开启，`gpt-6-sol` 关闭。你的选择保存在 `~/.shunt/models.json`。更改 Codex 选择后，TUI 会运行 `shunt sync-routes`，把每个 Codex 别名路由指向已开启的最新模型，并更新对应选择器标签中的版本。在 shell 中可用 `shunt models` 输出同一份列表。在 `opencode` 选项卡按 `r` 会用无头 agent 重新排列免费模型，验证后的顺序和 `ranked_at` 时间保存在同一文件中，且 `shunt models opencode` 会输出 `rank` 编号。
+```bash
+shunt model-prefs show
+shunt model-prefs set codex gpt-6.1-sol off
+shunt model-prefs filter on
+shunt model-prefs ranker codex --model gpt-6-sol --effort high
+shunt model-prefs rerank
+```
 
-在 Models 对话框按 `s`，依次选择排名 agent 的平台、模型和推理强度。用方向键选择，Enter 进入下一步，最后一步按 Enter 保存，Esc 取消。`opencode` 选项卡显示 `platform · model · effort`（`default` 表示 CLI 默认值）。模型来自现有目录；Codex 显示各模型支持的推理强度。Claude 提供最新的 `sonnet`、`opus` 和 `haiku` 别名。选择以 `"ranker": {"platform": "codex", "model": "gpt-6-sol", "effort": "high"}` 保存到 `~/.shunt/models.json`。model 和 effort 均可省略。旧的 `"ranker": "claude"` 继续使用原有命令；更改排名 agent 前，字符串格式保持不变。Claude 和 AGY 传入 `--model`、`--effort`；Codex 传入 `-m` 和 `-c 'model_reasoning_effort="high"'`。OpenCode 传入 `-m`，但已安装的 CLI 没有强度参数，因此忽略 effort。AGY 未指定模型时仍通过 `claude -p` 使用原有 Antigravity 默认模型。`chatgptweb` 仍被拒绝，因为 shunt 无法启动其浏览器会话。
+`show` 还会报告从本机 `~/.local/share/opencode/log/opencode.log` 读取的每个 OpenCode 免费模型的状态（`reachable`、`rate limited` 或 `unknown`）。
 
-OpenCode 排名代理只返回一个从最佳模型开始的顺序：`{"order": ["opencode/<id>", ...]}`。提示包含当前模型 ID 和 `~/.shunt/opencode-rank-criteria.md` 的原文。此文件可使用任意纯文本。默认标准是在真实代码仓库中执行代理编码的能力：阅读代码、编辑文件、运行工具和测试、遵循指令。同时要求查找最新基准，尤其是代理编码基准。Shunt 删除未知 ID 和重复项，并按列表顺序在末尾补上缺失的当前 ID。对话框显示排名和 `ranked_at`。`shunt models opencode --json` 包含 `rank`；`opencode_rank` 仅保存 `ranked_at` 和 `order`。旧 `scores` 数据在加载时忽略，在下次保存时删除。JSON 无效、超时或缺少 `order` 数组时保留旧排名并显示错误。标准文件不存在时创建默认文本。只有与 TASK-004 或 TASK-006 默认内容逐字节相同的文件才会更新一次；已编辑的文件保持不变。
+`ranker` 选择为 OpenCode 模型排名的平台、模型和推理强度（默认 `claude`），保存为 `~/.shunt/models.json` 的 `ranker` 键。`ranker-models <platform>` 列出可选项。Claude 和 AGY 传入 `--model`、`--effort`；Codex 传入 `-m` 和 `-c 'model_reasoning_effort="high"'`；OpenCode 只接受模型。`chatgptweb` 会被拒绝，因为 shunt 无法启动其浏览器会话。
+
+OpenCode 排名代理只返回一个从最佳模型开始的顺序：`{"order": ["opencode/<id>", ...]}`。提示包含当前模型 ID 和 `~/.shunt/opencode-rank-criteria.md` 的原文。此文件可使用任意纯文本。默认标准是在真实代码仓库中执行代理编码的能力：阅读代码、编辑文件、运行工具和测试、遵循指令。同时要求查找最新基准，尤其是代理编码基准。Shunt 删除未知 ID 和重复项，并按列表顺序在末尾补上缺失的当前 ID。`shunt models opencode --json` 包含 `rank`；`opencode_rank` 仅保存 `ranked_at` 和 `order`。旧 `scores` 数据在加载时忽略，在下次保存时删除。JSON 无效、超时或缺少 `order` 数组时保留旧排名并显示错误。标准文件不存在时创建默认文本。只有与 TASK-004 或 TASK-006 默认内容逐字节相同的文件才会更新一次；已编辑的文件保持不变。

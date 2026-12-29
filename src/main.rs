@@ -151,39 +151,6 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Live terminal view of the managed account pool, one section per
-    /// provider: usage and reset times, pause/resume, a provider on/off switch,
-    /// an explicit account ranking, and adding accounts (saved to shunt.toml).
-    /// Hiding a provider and reordering sections are local display preferences
-    /// (`~/.shunt/top.json`) with no routing effect.
-    /// Talks to a running gateway's admin API and needs a write-tier admin
-    /// token. Requires a build with `--features tui`.
-    #[command(name = "tui")]
-    Top {
-        /// Gateway base URL. Default: derived from `[server].bind` in the config.
-        #[arg(long)]
-        url: Option<String>,
-        /// Admin token. Default: `SHUNT_ADMIN_TOKEN`, then the first entry of
-        /// `SHUNT_ADMIN_TOKENS`, then `~/.shunt/admin-token`.
-        #[arg(long)]
-        token: Option<String>,
-        /// Header carrying the admin token (`[server.admin].header`).
-        #[arg(long, default_value = "x-shunt-admin-token")]
-        header: String,
-        /// Poll interval in milliseconds (minimum 500).
-        #[arg(long, default_value_t = 2000)]
-        interval_ms: u64,
-        /// Serve version 1 account commands as JSON lines on stdin and stdout.
-        #[arg(long, conflicts_with = "token")]
-        commands_v1: bool,
-        /// Open the Models dialog directly, without connecting to the account pool.
-        #[arg(long, conflicts_with_all = ["commands_v1", "url", "token", "header", "interval_ms"])]
-        models_only: bool,
-        /// The config file the gateway runs; `shunt tui` edits it to save
-        /// rankings and added accounts.
-        #[arg(long)]
-        config: Option<PathBuf>,
-    },
     /// Print a Claude subscription OAuth token to stdout, for use as an
     /// `apiKeyHelper`. Static mode echoes `SHUNT_GATEWAY_TOKEN` /
     /// `CLAUDE_CODE_OAUTH_TOKEN`; otherwise auto-refresh mode reads and refreshes
@@ -461,23 +428,6 @@ fn main() -> anyhow::Result<()> {
                 }
             }
         }
-        Some(Command::Top {
-            url,
-            token,
-            header,
-            interval_ms,
-            commands_v1,
-            models_only,
-            config,
-        }) => top(
-            url,
-            token,
-            header,
-            interval_ms,
-            config.or(cli.config),
-            commands_v1,
-            models_only,
-        ),
         Some(Command::Token) => runtime()?.block_on(token()),
         Some(Command::Init {
             upstream,
@@ -600,46 +550,6 @@ fn write_cli_output(mut writer: impl Write, output: &[u8]) -> std::io::Result<()
 
 /// `shunt dashboard <action>`. Setup is synchronous filesystem work — no async
 /// runtime needed.
-#[cfg(feature = "tui")]
-fn top(
-    url: Option<String>,
-    token: Option<String>,
-    header: String,
-    interval_ms: u64,
-    config: Option<PathBuf>,
-    commands_v1: bool,
-    models_only: bool,
-) -> anyhow::Result<()> {
-    if models_only {
-        return shunt::tui::run_models(config);
-    }
-    let options = shunt::tui::Options {
-        url,
-        token,
-        header,
-        interval_ms,
-        config,
-    };
-    if commands_v1 {
-        shunt::tui::run_commands_v1(options)
-    } else {
-        shunt::tui::run(options)
-    }
-}
-
-#[cfg(not(feature = "tui"))]
-fn top(
-    _url: Option<String>,
-    _token: Option<String>,
-    _header: String,
-    _interval_ms: u64,
-    _config: Option<PathBuf>,
-    _commands_v1: bool,
-    _models_only: bool,
-) -> anyhow::Result<()> {
-    anyhow::bail!("this build has no terminal monitor; rebuild with `cargo build --features tui`")
-}
-
 fn dashboard(action: DashboardAction, global_config: Option<PathBuf>) -> anyhow::Result<()> {
     match action {
         DashboardAction::Setup { config } => {
@@ -1327,24 +1237,6 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn tui_is_the_only_terminal_monitor_command() {
-        let cli = Cli::try_parse_from(["shunt", "tui"]).unwrap();
-        assert!(matches!(cli.command, Some(Command::Top { .. })));
-
-        let help = Cli::try_parse_from(["shunt", "tui", "--help"]).unwrap_err();
-        assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
-        assert_eq!(help.exit_code(), 0);
-        assert!(help.to_string().contains("Usage: shunt tui"));
-
-        let removed = Cli::try_parse_from(["shunt", "top"]).unwrap_err();
-        assert_eq!(removed.kind(), clap::error::ErrorKind::InvalidSubcommand);
-        assert_ne!(removed.exit_code(), 0);
-        assert!(removed
-            .to_string()
-            .contains("unrecognized subcommand 'top'"));
-    }
-
     struct FailingWriter(ErrorKind);
 
     impl Write for FailingWriter {
@@ -1579,36 +1471,6 @@ mod tests {
                 print: false
             })
         ));
-    }
-
-    #[test]
-    fn models_only_accepts_config_and_rejects_pool_options() {
-        let cli = Cli::try_parse_from(["shunt", "tui", "--models-only", "--config", "test.toml"])
-            .unwrap();
-        assert!(matches!(
-            cli.command,
-            Some(Command::Top { models_only: true, config: Some(path), .. })
-                if path == std::path::Path::new("test.toml")
-        ));
-        for args in [
-            &["--commands-v1"][..],
-            &["--url", "http://localhost"],
-            &["--token", "placeholder"],
-            &["--header", "test-header"],
-            &["--interval-ms", "500"],
-        ] {
-            assert_eq!(
-                Cli::try_parse_from(
-                    ["shunt", "tui", "--models-only"]
-                        .into_iter()
-                        .chain(args.iter().copied())
-                )
-                .err()
-                .unwrap()
-                .kind(),
-                clap::error::ErrorKind::ArgumentConflict
-            );
-        }
     }
 
     #[test]
