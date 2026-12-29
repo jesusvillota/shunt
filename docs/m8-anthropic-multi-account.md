@@ -68,7 +68,7 @@ Each account has these fields:
 | `threshold` | no | Per-account soft quota threshold in `[0.0, 1.0]`, applied to every window that has no per-window value (issue #135). |
 | `threshold_5h` / `threshold_7d` / `threshold_fable` | no | Per-window soft thresholds; each takes precedence over `threshold` for its window. |
 | `priority` | no | Selection priority among available accounts when the sticky account is unhealthy; lower is preferred, default `100`. |
-| `disabled` | no | `true` removes the account from selection entirely while keeping it configured and visible on the admin dashboard. |
+| `disabled` | no | `true` stops the account: never selected and no background calls (usage polls, priming, token refresh, discovery, probes), while it stays configured and visible on the admin dashboard. Set it with `PATCH /admin/api/providers/{provider}/accounts/{name}` `{"disabled": true}`. Any provider with the same `auth` that disables a name stops it everywhere. |
 
 `credentials` and `token_env` are mutually exclusive. A name-only account reads `~/.shunt/accounts/claude/<name>.json` (override the directory with `SHUNT_CLAUDE_ACCOUNTS_DIR`). With an entirely empty `accounts` list, shunt scans that directory and uses every valid `*.json` account in filename order. Store files are written atomically at `0600`, and the store directory is `0700` on Unix.
 

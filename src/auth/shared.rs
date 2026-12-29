@@ -368,6 +368,7 @@ pub(crate) async fn resolve_pool_accounts(
     provider_label: &str,
     configured: &[AccountConfig],
     account_scope: &[String],
+    stopped: &[String],
     store_family: StoreFamily,
     accounts_dir: PathBuf,
     scan: fn() -> io::Result<Vec<AccountConfig>>,
@@ -432,6 +433,7 @@ pub(crate) async fn resolve_pool_accounts(
     let mut needs_resolution = false;
     for account in &mut accounts {
         account.store_family = Some(store_family);
+        account.disabled |= stopped.contains(&account.name);
         if account.store_entry
             || account
                 .uuid
@@ -1294,6 +1296,7 @@ mod tests {
             "store-entry-no-reread",
             &[],
             &[],
+            &[],
             StoreFamily::Claude,
             dir.clone(),
             uuidless_store_account_with_identity_file,
@@ -1332,6 +1335,7 @@ mod tests {
             "inline-memo",
             &configured,
             &[],
+            &[],
             StoreFamily::Claude,
             dir.clone(),
             scan_must_not_run,
@@ -1347,6 +1351,7 @@ mod tests {
         let second = resolve_pool_accounts(
             "inline-memo",
             &configured,
+            &[],
             &[],
             StoreFamily::Claude,
             dir.clone(),
@@ -1382,6 +1387,7 @@ mod tests {
             "inline-lifetime",
             &configured,
             &[],
+            &[],
             StoreFamily::Claude,
             dir.clone(),
             scan_must_not_run,
@@ -1397,6 +1403,7 @@ mod tests {
         let second = resolve_pool_accounts(
             "inline-lifetime",
             &configured,
+            &[],
             &[],
             StoreFamily::Claude,
             dir.clone(),
@@ -1428,6 +1435,7 @@ mod tests {
             resolve_pool_accounts(
                 "inline-reload",
                 &configured,
+                &[],
                 &[],
                 StoreFamily::Claude,
                 dir.clone(),
@@ -1468,6 +1476,7 @@ mod tests {
             "codex",
             &[],
             &[],
+            &[],
             StoreFamily::Chatgpt,
             missing,
             scan_must_not_run,
@@ -1485,6 +1494,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let accounts = resolve_pool_accounts(
             "codex",
+            &[],
             &[],
             &[],
             StoreFamily::Chatgpt,
@@ -1508,6 +1518,7 @@ mod tests {
         let accounts = resolve_pool_accounts(
             "codex",
             &configured,
+            &[],
             &[],
             StoreFamily::Chatgpt,
             dir.clone(),
@@ -1543,6 +1554,7 @@ mod tests {
             "scope-whole",
             &[],
             &[],
+            &[],
             StoreFamily::Claude,
             dir.clone(),
             two_accounts,
@@ -1555,6 +1567,7 @@ mod tests {
             "scope-subset",
             &[],
             &["backup".to_string()],
+            &[],
             StoreFamily::Claude,
             dir.clone(),
             two_accounts,
@@ -1578,6 +1591,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let error = resolve_pool_accounts(
             "codex",
+            &[],
             &[],
             &[],
             StoreFamily::Chatgpt,
@@ -1802,6 +1816,7 @@ mod tests {
             "codex",
             &[],
             &[],
+            &[],
             StoreFamily::Chatgpt,
             dir.clone(),
             counting_scan,
@@ -1813,6 +1828,7 @@ mod tests {
 
         let second = resolve_pool_accounts(
             "codex",
+            &[],
             &[],
             &[],
             StoreFamily::Chatgpt,

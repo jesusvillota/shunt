@@ -277,7 +277,9 @@ pub fn admin_router() -> Router<AppState> {
         )
         .route(
             "/admin/api/providers/{provider}/accounts/{name}",
-            put(config_file::include_account).delete(config_file::remove_account),
+            put(config_file::include_account)
+                .patch(config_file::patch_account)
+                .delete(config_file::remove_account),
         )
         .route("/admin/api/routes", get(routes))
         .route("/admin/api/accounts/claude", post(add_account))
@@ -376,6 +378,25 @@ pub(super) fn authenticate(state: &AppState, headers: &HeaderMap) -> Option<Auth
         // dashboard's good manners.
         access: session.access,
     })
+}
+
+/// Refuse to log in to or refresh a stopped account: both call the provider.
+pub(super) fn refuse_stopped(state: &AppState, auth: AuthMode, name: &str) -> Option<Response> {
+    state
+        .config
+        .providers
+        .values()
+        .any(|provider| {
+            provider.auth == auth && provider.stopped_accounts.iter().any(|s| s == name)
+        })
+        .then(|| {
+            ShuntError::new(
+                StatusCode::CONFLICT,
+                "invalid_request_error",
+                format!("account {name:?} is stopped; start it first"),
+            )
+            .into_response()
+        })
 }
 
 /// Refuse a read-only credential on a mutating admin route. Returns the
@@ -1194,6 +1215,7 @@ async fn pool(
                     "Claude",
                     &provider.accounts,
                     &provider.account_scope,
+                    &provider.stopped_accounts,
                     crate::accounts::StoreFamily::Claude,
                     claude_store::default_accounts_dir(),
                     claude_store::scan_accounts,
@@ -1205,6 +1227,7 @@ async fn pool(
                     "codex",
                     &provider.accounts,
                     &provider.account_scope,
+                    &provider.stopped_accounts,
                     crate::accounts::StoreFamily::Chatgpt,
                     crate::auth::codex::store::default_accounts_dir(),
                     crate::auth::codex::store::scan_accounts,
@@ -1216,6 +1239,7 @@ async fn pool(
                     "Kimi",
                     &provider.accounts,
                     &provider.account_scope,
+                    &provider.stopped_accounts,
                     crate::accounts::StoreFamily::Kimi,
                     crate::auth::kimi::store::default_accounts_dir(),
                     crate::auth::kimi::store::scan_accounts,
@@ -1227,6 +1251,7 @@ async fn pool(
                     "Antigravity",
                     &provider.accounts,
                     &provider.account_scope,
+                    &provider.stopped_accounts,
                     crate::accounts::StoreFamily::Antigravity,
                     antigravity_store::default_accounts_dir(),
                     antigravity_store::scan_accounts,
@@ -1429,6 +1454,7 @@ async fn managed_pool_accounts(
                 "Claude",
                 &provider_cfg.accounts,
                 &provider_cfg.account_scope,
+                &provider_cfg.stopped_accounts,
                 crate::accounts::StoreFamily::Claude,
                 crate::auth::claude::store::default_accounts_dir(),
                 crate::auth::claude::store::scan_accounts,
@@ -1440,6 +1466,7 @@ async fn managed_pool_accounts(
                 "codex",
                 &provider_cfg.accounts,
                 &provider_cfg.account_scope,
+                &provider_cfg.stopped_accounts,
                 crate::accounts::StoreFamily::Chatgpt,
                 crate::auth::codex::store::default_accounts_dir(),
                 crate::auth::codex::store::scan_accounts,
@@ -1451,6 +1478,7 @@ async fn managed_pool_accounts(
                 "Kimi",
                 &provider_cfg.accounts,
                 &provider_cfg.account_scope,
+                &provider_cfg.stopped_accounts,
                 crate::accounts::StoreFamily::Kimi,
                 crate::auth::kimi::store::default_accounts_dir(),
                 crate::auth::kimi::store::scan_accounts,
@@ -1462,6 +1490,7 @@ async fn managed_pool_accounts(
                 "Antigravity",
                 &provider_cfg.accounts,
                 &provider_cfg.account_scope,
+                &provider_cfg.stopped_accounts,
                 crate::accounts::StoreFamily::Antigravity,
                 crate::auth::antigravity::store::default_accounts_dir(),
                 crate::auth::antigravity::store::scan_accounts,
@@ -1631,6 +1660,9 @@ async fn add_account(
     if claude_store::validate_account_name(&body.name).is_err() {
         return bad_request("account name must match [a-z0-9-]+");
     }
+    if let Some(response) = refuse_stopped(&state, AuthMode::ClaudeOauth, &body.name) {
+        return response;
+    }
     let pending_kind = body.mode.pending_kind();
     let pkce = claude_login::generate_pkce();
     let authorize_url = match claude_login::build_authorize_url(
@@ -1685,6 +1717,9 @@ async fn complete_account(
     };
     if claude_store::validate_account_name(&name).is_err() {
         return bad_request("account name must match [a-z0-9-]+");
+    }
+    if let Some(response) = refuse_stopped(&state, AuthMode::ClaudeOauth, &name) {
+        return response;
     }
     // Held for the rest of the handler: the entry survives the exchange below,
     // so without this a second completion started in that window stores a second
@@ -1942,6 +1977,9 @@ async fn refresh_account(
     }
     if claude_store::validate_account_name(&name).is_err() {
         return bad_request("account name must match [a-z0-9-]+");
+    }
+    if let Some(response) = refuse_stopped(&state, AuthMode::ClaudeOauth, &name) {
+        return response;
     }
     let meta_name = name.clone();
     let meta = match tokio::task::spawn_blocking(move || claude_store::account_meta(&meta_name))
@@ -2370,6 +2408,7 @@ mod tests {
                 count_tokens: Default::default(),
                 accounts,
                 account_scope,
+                stopped_accounts: Vec::new(),
                 websocket: false,
                 tool_search: None,
                 request_compression: true,

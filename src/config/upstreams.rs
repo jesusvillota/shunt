@@ -259,6 +259,7 @@ pub(super) fn normalize(
             count_tokens: upstream.count_tokens,
             accounts: Vec::new(),
             account_scope: Vec::new(),
+            stopped_accounts: Vec::new(),
             websocket: upstream.websocket,
             tool_search: upstream.tool_search,
             request_compression: upstream.request_compression,

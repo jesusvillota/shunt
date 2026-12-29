@@ -983,7 +983,7 @@ async fn backfill_claude_profile_plans(
                 continue;
             }
         }
-        if tokens[index].is_some() {
+        if tokens[index].is_some() && !accounts[index].disabled {
             let candidate = Candidate {
                 index,
                 key,

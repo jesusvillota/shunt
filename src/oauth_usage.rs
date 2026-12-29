@@ -273,6 +273,7 @@ pub async fn get(State(state): State<AppState>, headers: HeaderMap) -> Response 
             "Claude",
             &provider.accounts,
             &provider.account_scope,
+            &provider.stopped_accounts,
             crate::accounts::StoreFamily::Claude,
             claude_store::default_accounts_dir(),
             claude_store::scan_accounts,

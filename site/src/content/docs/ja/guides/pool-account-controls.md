@@ -15,7 +15,7 @@ description: 個々のプールアカウントを一時停止し、利用可能�
 | :-- | :-- | :-- |
 | 設定方法 | `shunt.toml`、リロードが必要 | 管理ダッシュボードまたは `PATCH /admin/api/pool/{provider}/accounts/{account_ref}` |
 | 再起動後も維持 | はい | いいえ |
-| ユースケース | デプロイからアカウントを恒久的に除外する | 設定の往復なしに、しばらくの間アカウントを外しておく一時的な運用介入 |
+| ユースケース | 再開するまでアカウントへの呼び出しをすべて止める | 設定の往復なしに、しばらくの間アカウントを外しておく一時的な運用介入 |
 
 ダッシュボードから: **Manage pool accounts → Managed pool health** を開き、該当アカウントの行の **Pause** をクリックします。状態が `paused` と表示され、**Resume** をクリックすると復帰します。どちらのボタンも write 権限の管理セッションが必要です。
 
@@ -31,6 +31,18 @@ curl -X PATCH "$SHUNT_URL/admin/api/pool/anthropic/accounts/$ACCOUNT_REF" \
 ```
 
 再開するには `"paused": false` を設定します。エンドポイントの完全なリファレンスは [`PATCH /admin/api/pool/{provider}/accounts/{account_ref}`](/ja/reference/endpoints/) を参照してください。
+
+## アカウントの停止
+
+プロバイダーがそのアカウントから何も受け取ってはならない場合は、アカウントを停止します。停止したアカウント(`disabled = true`)は選択されず、shunt は使用量のポーリング、ウィンドウのプライミング、トークン更新、プロジェクト検出、プローブ、プラン照会などのバックグラウンド呼び出しも行いません。管理 API のログインと更新のルートは `409` を返します。設定は `shunt.toml` に保存されるため、再起動後も維持されます。
+
+```bash
+echo '{"disabled":true}' | shunt admin PATCH /providers/antigravity/accounts/work --body-stdin
+```
+
+再開するには `{"disabled":false}` を送ります。ログインストアを共有するプロバイダー(同じ `auth`)も、同じ名前のアカウントを停止扱いにします。ゲートウェイがファイルを再読み込みすると(通常 1 秒以内)反映されます。実行中のリクエストやポーリングは最後まで実行されます。手動コマンドの `shunt login` はブロックされません。プロバイダーがアカウントを列挙していなかった場合、停止時に全アカウントが列挙されるため、後でログインしたアカウントは一覧に追加する必要があります。
+
+`shunt pool --json` では、`disabled` は停止、`tos_blocked` は Google によるブロック、`paused` はランタイムの一時停止を表し、互いに独立しています。
 
 ## リセットが最も早い順に並べ替える
 

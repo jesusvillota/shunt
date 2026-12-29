@@ -317,11 +317,13 @@ async fn forward(
             // single-credential fallback runs inside the same stream.
             let accounts_config = provider.accounts.clone();
             let account_scope = provider.account_scope.clone();
+            let stopped = provider.stopped_accounts.clone();
             let scan = Box::pin(async move {
                 auth::shared::resolve_pool_accounts(
                     "codex",
                     &accounts_config,
                     &account_scope,
+                    &stopped,
                     crate::accounts::StoreFamily::Chatgpt,
                     auth::codex::store::default_accounts_dir(),
                     auth::codex::store::scan_accounts,
@@ -365,6 +367,7 @@ async fn forward(
             "codex",
             &provider.accounts,
             &provider.account_scope,
+            &provider.stopped_accounts,
             crate::accounts::StoreFamily::Chatgpt,
             auth::codex::store::default_accounts_dir(),
             auth::codex::store::scan_accounts,
@@ -600,6 +603,7 @@ pub(crate) async fn chain_attempt(
             "codex",
             &provider.accounts,
             &provider.account_scope,
+            &provider.stopped_accounts,
             crate::accounts::StoreFamily::Chatgpt,
             auth::codex::store::default_accounts_dir(),
             auth::codex::store::scan_accounts,
